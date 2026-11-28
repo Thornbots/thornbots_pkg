@@ -833,6 +833,9 @@ frame. These values have not been remeasured since the mount was returned
 upright; confirm the mount, nose-up/down sectors and floor-to-scan height on the
 robot.
 
+`latched` (default false, lockstep simulation only) publishes `/scan` reliable and
+transient-local, so a lockstep reader that matched after a scan still receives it.
+
 The filter compares scan-frame angles without TF. Negative bounds and sectors
 crossing scan zero are supported. Keep the simulated sensor mount and robot
 TF consistent when overriding the mount; sim uses this same filter.
