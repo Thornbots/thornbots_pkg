@@ -607,7 +607,6 @@ TEST(ArmorTracker, FacingUpdateConstrainsBothCorrelatedRadii)
   EXPECT_LE(ekf.other_r(), ekf.p.r_max);
 }
 
-<<<<<<< HEAD
 TEST(ArmorTracker, BankFollowsAMatchSpinUp)
 {
   // The sim match ghosts: still, then 20 rad/s^2 up to 3*pi rad/s. Half a
