@@ -552,7 +552,10 @@ rotated by the same TF as the position and its horizontal part's `atan2`
 updates `yaw` (residual wrapped to +-pi) with std
 `max(normal_yaw_std, normal_yaw_std_floor)` (floor 0.05 rad). Normals within
 ~17 degrees of vertical are skipped. It replaces the facing update for that
-panel, and runs on multi-panel frames too, so spin comes from each panel's
+panel unless its std is at least `single_panel_yaw_std`: near head-on PnP yaw
+is weak (`roi_depth_node` reports up to pi there), and such a normal used to
+displace the facing prior and leave a still plate's yaw nearly unmeasured. It
+also runs on multi-panel frames, so spin comes from each panel's
 own yaw rate as well as its sweep. The yaw NIS is gated at `normal_gate_nis`
 (10.83, chi-square(1) 99.9%): IPPE's mirrored pose reflects the normal about
 the line of sight, landing twice the view angle off, so a flipped plate seen

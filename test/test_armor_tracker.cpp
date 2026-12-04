@@ -446,6 +446,37 @@ TEST(ArmorTracker, SinglePanelFacingUpdateHoldsAStillTargetsYaw)
   EXPECT_LT((tracker->state().segment<2>(POS) - Eigen::Vector2d(3.0, 0.0)).norm(), 0.06);
 }
 
+TEST(ArmorTracker, WeakHeadOnNormalKeepsTheFacingUpdate)
+{
+  // Head-on, roi_depth_node's normal yaw std reaches pi. A lone panel's normal
+  // that loose must leave the facing update in charge: same track as no normal.
+  auto run = [](bool with_normal, double * yaw_err) {
+      const Vector3d seen = *seen_panel(Vector3d(3.0, 0.0, 0.3), M_PI);
+      std::mt19937 rng(0), yaw_rng(1);
+      std::normal_distribution<double> yaw_n(0.0, 0.5);
+      std::optional<tp::ArmorTracker> tracker;
+      const int n = static_cast<int>(30.0 / DT);
+      for (int i = 0; i < n; ++i) {
+        const Vector3d meas = seen + noise(rng, 0.01);
+        const auto normal = with_normal ?
+          std::optional<tp::YawMeasurement>(tp::YawMeasurement{M_PI + yaw_n(yaw_rng), M_PI}) :
+          std::nullopt;
+        if (!tracker) {
+          tracker.emplace(meas, CAMERA, i * DT, iso(0.05 * 0.05), tracker_params());
+          continue;
+        }
+        tracker->step(meas, CAMERA, i * DT, iso(0.05 * 0.05), 16.3, 3, 0.3, normal);
+        EXPECT_EQ(tracker->best().last_normal, tp::NormalResult::None);
+        *yaw_err = std::max(*yaw_err, i > n / 2 ? std::abs(wrap(tracker->state()[YAW] - M_PI)) : 0.0);
+      }
+      return *tracker;
+    };
+  double err_with = 0.0, err_without = 0.0;
+  const auto a = run(true, &err_with), b = run(false, &err_without);
+  EXPECT_EQ(a.state(), b.state());
+  EXPECT_LT(err_with, 0.15);
+}
+
 TEST(ArmorTracker, AccelerationTracksBrakingUnderSpin)
 {
   // 4 m/s braking at 6 m/s^2 while spinning 1 Hz, as target_driver's path end.

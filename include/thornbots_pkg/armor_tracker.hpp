@@ -113,7 +113,7 @@ public:
   std::pair<int, double> associate(const Vector3d & panel_pos, const Vector3d & camera_pos);
   // facing_std > 0: the panel was seen alone (update_facing). A normal, once
   // the position update is accepted, replaces the facing update; a gated-out
-  // normal falls back to it.
+  // normal, or one with std >= facing_std, falls back to it.
   StepResult step(
     const Vector3d & panel_pos, const Vector3d & camera_pos, double t_sec,
     const Matrix3d & pos_var, double gate_nis = 16.3, int max_outliers = 3,

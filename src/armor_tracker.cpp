@@ -257,7 +257,9 @@ StepResult ArmorEKF::step(
   }
   n_outliers = 0;
   update(panel_pos, pos_var);
-  if (normal) {
+  // A lone panel's facing prior beats a normal looser than it (near head-on
+  // PnP yaw is weak: roi_depth_node reports up to pi there).
+  if (normal && !(facing_std > 0.0 && normal->std >= facing_std)) {
     const bool ok = update_yaw(*normal);
     last_normal = ok ? NormalResult::Accepted : NormalResult::Rejected;
     n_normal_rejected += !ok;
