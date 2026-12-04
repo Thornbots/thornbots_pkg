@@ -224,8 +224,9 @@ TEST_F(ManagerNodeTest, HeldRefreshFrameAckWaitsForConsumerDespiteOldModelStamp)
 
 TEST_F(ManagerNodeTest, RefreshForwardsNewEvidenceAtItsCarriedTrueTime)
 {
+  // Before the 1.310 s tick that clears the first model (see the timer-clear test).
   Probe node; node.consume(model()); auto next = model();
-  node.time_ns = 1310000000;
+  node.time_ns = 1308000000;
   next->header.stamp.nanosec = 300000000;
   next->detection_stamp.nanosec = 290000000;
   next->variance[2] = 45.0F;
@@ -249,6 +250,53 @@ TEST_F(ManagerNodeTest, TimerClearIsFreshZeroModelWithReleasedIdentity)
   EXPECT_EQ(clear.robot_track_id, 7u);
   EXPECT_EQ(clear.center.x, 0); EXPECT_EQ(clear.confidence, 0);
   node.tick(); EXPECT_EQ(node.sent.size(), 2u);
+}
+
+TEST_F(ManagerNodeTest, DecisionsFollowTheTickGridNotCallbackTiming)
+{
+  // A: the timer keeps up. B: its callback runs late, after a later input arrived.
+  Probe a, b; a.consume(model()); b.consume(model());
+  for (int64_t t = 1105000000; t <= 1400000000; t += 5000000) {a.time_ns = t; a.tick();}
+  auto next = model();
+  next->header.stamp.nanosec = 400000000; next->detection_stamp.nanosec = 390000000;
+  a.time_ns = 1400000000; a.consume(next);
+  b.time_ns = 1400000000; b.consume(next); b.tick();
+  ASSERT_GE(a.sent.size(), 2u);
+  ASSERT_EQ(b.sent.size(), a.sent.size());
+  for (size_t i = 0; i < a.sent.size(); ++i) {
+    EXPECT_EQ(b.sent[i].clear, a.sent[i].clear);
+    EXPECT_EQ(b.sent[i].header.stamp, a.sent[i].header.stamp);
+  }
+  // The clear is decided at the first 5 ms tick past the threshold, not at the late callback.
+  EXPECT_TRUE(a.sent[1].clear);
+  EXPECT_EQ(a.sent[1].header.stamp.nanosec % 5000000u, 0u);
+  EXPECT_LT(a.sent[1].header.stamp.nanosec, 400000000u);
+}
+
+TEST_F(ManagerNodeTest, RefreshDueAtAnInputForwardsThePreviousModelWhicheverRunsFirst)
+{
+  // The 1.305 s refresh tick and the input stamped 1.305 s are both ready. A's timer runs
+  // first; B's input arrives while its clock still reads 1.300 s.
+  auto at = [this](uint32_t state_ns, uint32_t detection_ns) {
+      auto m = model(); m->header.stamp.nanosec = state_ns;
+      m->detection_stamp.nanosec = detection_ns; m->input_stamp = m->detection_stamp;
+      return m;
+    };
+  const auto first = at(100000000, 50000000), second = at(200000000, 190000000),
+    third = at(305000000, 295000000);
+  Probe a, b; a.consume(first); b.consume(first);
+  for (int64_t t = 1105000000; t <= 1305000000; t += 5000000) {
+    a.time_ns = t; a.tick();
+    if (t == 1200000000) {a.consume(second);}
+  }
+  a.consume(third);
+  b.time_ns = 1200000000; b.consume(second);
+  b.time_ns = 1300000000; b.consume(third);
+  ASSERT_EQ(a.sent.size(), 2u);
+  ASSERT_EQ(b.sent.size(), a.sent.size());
+  EXPECT_EQ(a.sent[1].header, second->header);
+  EXPECT_EQ(b.sent[1].header, a.sent[1].header);
+  EXPECT_EQ(b.sent[1].detection_stamp, a.sent[1].detection_stamp);
 }
 
 TEST_F(ManagerNodeTest, FloatMessageConfidenceHonorsBothEqualityBoundaries)
