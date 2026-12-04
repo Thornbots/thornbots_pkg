@@ -366,6 +366,45 @@ TEST_F(ManagerNodeTest, FixtureAckWaitsForEveryEmittedStateToBeConsumed)
   ASSERT_EQ(manager->acks.size(), 2u);
 }
 
+TEST_F(ManagerNodeTest, TickAckIsDisabledByDefault)
+{
+  Probe node;
+  EXPECT_EQ(node.get_parameter("tick_ack_topic").as_string(), "");
+  EXPECT_EQ(node.count_publishers("/target_manager/tick_ack"), 0u);
+}
+
+TEST_F(ManagerNodeTest, TickAckStampsEachGridTickOnceItsSendsAreConsumed)
+{
+  // A lockstep bench waits on this ack before moving /clock on, so a timer refresh or
+  // clear reaches the consumer at the same sim time on every run.
+  rclcpp::NodeOptions options;
+  options.append_parameter_override("consumer_ack_topic", "/test/tick_consumer_ack");
+  options.append_parameter_override("tick_ack_topic", "/test/tick_ack");
+  auto manager = std::make_shared<Probe>(options);
+  auto peer = std::make_shared<rclcpp::Node>("manager_tick_ack_test_peer");
+  auto consumed = peer->create_publisher<Header>("/test/tick_consumer_ack", 100);
+  std::vector<int64_t> ticks;
+  auto sub = peer->create_subscription<Header>("/test/tick_ack", 100,
+      [&](Header::ConstSharedPtr h) {ticks.push_back(rclcpp::Time(h->stamp).nanoseconds());});
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(manager); executor.add_node(peer);
+  ASSERT_TRUE(spin_until(executor, [&] {
+      return consumed->get_subscription_count() > 0 && sub->get_publisher_count() > 0;
+    }));
+  // The 1.100 s tick runs before the input and has nothing to wait for; the Assign does.
+  manager->consume(model());
+  ASSERT_EQ(manager->sent.size(), 1u);
+  ASSERT_TRUE(spin_until(executor, [&] {return ticks.size() == 1;}));
+  EXPECT_EQ(ticks[0], 1100000000);
+  manager->time_ns = 1110000000; manager->tick();
+  for (int i = 0; i < 20; ++i) {executor.spin_some();}
+  EXPECT_EQ(ticks.size(), 1u);  // 1.105 and 1.110 wait for the Assign's consumption
+  consumed->publish(Header{});
+  ASSERT_TRUE(spin_until(executor, [&] {return ticks.size() == 3;}));
+  EXPECT_EQ(ticks[1], 1105000000);
+  EXPECT_EQ(ticks[2], 1110000000);
+}
+
 TEST_F(ManagerNodeTest, EpochZeroRequiresSimulatedClock)
 {
   rclcpp::NodeOptions options;
