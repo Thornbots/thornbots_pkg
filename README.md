@@ -724,24 +724,30 @@ recorded in [the handoff investigation](docs/target-handoff-2026-11-12.md).
 
 Maintain this confidence definition in the tracker, independently of EKF update
 count and covariance magnitude. For each newly accepted capture of the selected
-robot, let `q` be the maximum finite YOLO score of the panels actually associated
+robot, let `q` be the maximum finite confidence of the panels actually associated
 with that robot and accepted into its tracker update, bounded to `[0, 1]`. Use
 the maximum once per capture; do not sum correlated panels or compound evidence
-over repeated frames. Replace the previous anchor with `(q, capture_time)` even
-when the new score is lower. Rejected/outlier detections do not refresh it.
+over repeated frames. Refresh the anchor to `(max(C(capture_time), q), capture_time)`,
+so a low-score frame never lowers a fresher high score. Rejected/outlier
+detections do not refresh it.
 
-The tracker reads `PanelDetectionArray.detections[].confidence` from
-`/cv/robot_panels` (forwarded by the selector from the detector's
-`/cv/panel_detections` array). The manager reads `TargetState.confidence` from
-`/cv/tracker/target_state`; this already carries capture-to-state-time decay.
+`target_selector` gates and scores on the detector's raw score (`min_score`,
+kept on `/cv/panel_detection`) but sends `confidence = 1.0` on
+`/cv/robot_panels`, so on the robot `q` is 1 and confidence measures time since
+the last accepted capture. The 2026-12-06 sentry bag (run 301) showed
+low-score frames and ~110 ms capture lag clearing the target several times a
+second; each clear dropped the aim to the idle height. The manager reads
+`TargetState.confidence` from `/cv/tracker/target_state`; this already carries
+capture-to-state-time decay.
 
 At state time `t`, publish `TargetState.confidence = q * exp(-dt / tau)`, where
 `dt = max(0, t - capture_time)` and the initial decay time constant `tau` is
-**0.30 s**. The capture time is the latency-corrected contributing detection
+**0.60 s**. The capture time is the latency-corrected contributing detection
 stamp, not receipt/publish time. Panel handoffs keep the robot's anchor; new
 robot identity, tracker reset or backward clock jump clears it. No accepted
 detection means exponential decay toward zero, never a timer-driven confidence
-refresh. For example, a last score of 0.8 falls to 0.4 after about 208 ms.
+refresh. With `q = 1`, confidence falls to the 0.40 clear threshold about 550 ms
+after the last accepted capture.
 
 The manager continues this same decay from the input's carried state time:
 `C(now) = input.confidence * exp(-max(0, now - input.header.stamp) / tau)`.
@@ -908,8 +914,9 @@ where to look otherwise.
   returns a sample exactly or slerps at ratio 0 (1 ulp off) by whether the next one has arrived.
   All are off by default; the robot is unchanged.
 
-Idle points are `odom` positions (`z` is `idle_height_m`, 0.15, near armor
-height). They choose the last enemy until 3 s after assignment release, or
+Idle points are `odom` positions (`z` preserves the last enemy's `z` when
+looking at the last enemy, or `idle_height_m`, 0.15, near armor height for
+zone/hit/hold looks). They choose the last enemy until 3 s after assignment release, or
 follow the gun for 2 s after REF_SYS reports a hit; the newer capture/event
 wins. Firmware owns the hit turn; the Jetson never converts its
 chassis-relative hit angle. With neither recent event, `idle_direction:=zone`

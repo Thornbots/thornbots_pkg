@@ -169,7 +169,7 @@ TEST_F(TrackerRosTest, AcceptedPanelMaximumDecaysFromCaptureAndOutlierCannotRefr
   auto p = capture(); p.detections.push_back(p.detections.front());
   p.detections[0].confidence = 0.7F; p.detections[1].confidence = 0.9F;
   send(p);
-  EXPECT_NEAR(raw.back().confidence, 0.9 * std::exp(-0.1 / 0.3), 1e-6);
+  EXPECT_NEAR(raw.back().confidence, 0.9 * std::exp(-0.1 / 0.6), 1e-6);
   EXPECT_EQ(raw.back().update_count, 1u);
   auto outlier = capture(10100000000LL, 1.0F); outlier.detections[0].center.y = 2.0;
   send(outlier);
@@ -260,7 +260,7 @@ TEST_F(TrackerRosTest, IdentityAndBackwardCaptureResetTheConfidenceAnchor)
   EXPECT_NEAR(raw.back().confidence, 0.3, 1e-6);
   p = capture(10000000000LL, 0.2F); p.detections[0].robot_track_id = 99; send(p);
   EXPECT_TRUE(raw.back().reset); EXPECT_EQ(raw.back().update_count, 1u);
-  EXPECT_NEAR(raw.back().confidence, 0.2 * std::exp(-0.01 / 0.3), 1e-6);
+  EXPECT_NEAR(raw.back().confidence, 0.2 * std::exp(-0.01 / 0.6), 1e-6);
 }
 
 TEST_F(ReacquireTrackerRosTest, PositionReacquisitionExposesResetAndStartsANewConfidenceAnchor)
@@ -305,7 +305,7 @@ TEST_F(TrackerRosTest, SimDetectionStreamHandoffMeasurements)
     send(p);
     ++frame; last_delivery = tracker->now().seconds(); last_capture = capture_ns * 1e-9;
   }
-  for (int ms = 10000; ms <= 10400; ms += 5) {
+  for (int ms = 10000; ms <= 10500; ms += 5) {
     set_time(10000000000LL + static_cast<int64_t>(ms) * 1000000LL);
     executor.spin_some();
   }
@@ -326,5 +326,5 @@ TEST_F(TrackerRosTest, SimDetectionStreamHandoffMeasurements)
   EXPECT_LT(assign + update + refresh, raw.size());
   EXPECT_GE(first, 10.0);
   EXPECT_GE(clear_time, last_delivery);
-  EXPECT_LE(clear_time - last_capture, 0.30 * std::log(0.85 / 0.4) + 0.006);
+  EXPECT_LE(clear_time - last_capture, 0.60 * std::log(0.85 / 0.4) + 0.006);
 }

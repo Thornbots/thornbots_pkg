@@ -193,11 +193,13 @@ private:
     // panels and breaks the spin estimate. See README.md.
     PanelDetectionArray robot;
     robot.header = msg.header;
+    winner.confidence = 1.0F;
     robot.detections.push_back(winner);
     for (int i : *members[*winner_key]) {
       if (i != *winner_key) {
         PanelDetection det = *candidates[i].det;
         det.robot_track_id = winner.robot_track_id;
+        det.confidence = 1.0F;
         robot.detections.push_back(det);
       }
     }

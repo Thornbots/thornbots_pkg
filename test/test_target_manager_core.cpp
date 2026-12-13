@@ -39,24 +39,26 @@ tp::ManagedModel model(double t = 1.0, double q = 0.8)
 }
 }  // namespace
 
-TEST(TargetConfidence, MaximumPerCaptureReplacesEvenWithLowerScore)
+TEST(TargetConfidence, HoldsDecayedPeakAgainstLowerScore)
 {
   tp::TargetConfidence c;
   EXPECT_EQ(c.at(1, 0.3), 0.0);
-  c.accept(0.8, 1.0);
-  c.accept(0.7, 1.0);
-  c.accept(0.9, 1.0);
+  c.accept(0.8, 1.0, 0.3);
+  c.accept(0.7, 1.0, 0.3);
+  c.accept(0.9, 1.0, 0.3);
   EXPECT_DOUBLE_EQ(c.at(1.0, 0.3), 0.9);
-  c.accept(0.6, 1.1);
-  EXPECT_DOUBLE_EQ(c.at(1.1, 0.3), 0.6);
-  c.accept(std::numeric_limits<double>::quiet_NaN(), 1.2);
-  EXPECT_DOUBLE_EQ(*c.capture(), 1.1);
+  c.accept(0.4, 1.1, 0.3);
+  EXPECT_NEAR(c.at(1.1, 0.3), 0.9 * std::exp(-0.1 / 0.3), 1e-15);
+  c.accept(0.95, 1.2, 0.3);
+  EXPECT_DOUBLE_EQ(c.at(1.2, 0.3), 0.95);
+  c.accept(std::numeric_limits<double>::quiet_NaN(), 1.3, 0.3);
+  EXPECT_DOUBLE_EQ(*c.capture(), 1.2);
 }
 
 TEST(TargetConfidence, CaptureDecayContinuesWithoutDoubleCounting)
 {
   tp::TargetConfidence c;
-  c.accept(0.8, 1.0);
+  c.accept(0.8, 1.0, 0.3);
   EXPECT_NEAR(tp::decay_confidence(c.at(1.1, 0.3), 0.1, 0.3), c.at(1.2, 0.3), 1e-15);
   EXPECT_NEAR(c.at(1.0 + 0.3 * std::log(2.0), 0.3), 0.4, 1e-15);
   EXPECT_DOUBLE_EQ(c.at(0.9, 0.3), 0.8);
@@ -67,12 +69,12 @@ TEST(TargetConfidence, CaptureDecayContinuesWithoutDoubleCounting)
 TEST(TargetConfidence, BoundedScoresAndBackwardCapture)
 {
   tp::TargetConfidence c;
-  c.accept(2, 2);
+  c.accept(2, 2, 0.3);
   EXPECT_EQ(c.at(2, 0.3), 1);
-  c.accept(0.7, 1);
+  c.accept(0.7, 1, 0.3);
   EXPECT_EQ(c.at(1, 0.3), 0.7);
-  c.accept(-1, 3);
-  EXPECT_EQ(c.at(3, 0.3), 0);
+  c.accept(-1, 3, 0.6);
+  EXPECT_NEAR(c.at(3, 0.6), std::exp(-2.0 / 0.6) * 0.7, 1e-15);
   EXPECT_EQ(tp::decay_confidence(0.8, INFINITY, 0.3), 0);
 }
 
