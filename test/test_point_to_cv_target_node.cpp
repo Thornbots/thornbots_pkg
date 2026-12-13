@@ -238,15 +238,22 @@ TEST_F(NodeTest, LastEnemyIsTheAssignedCenterAndIgnoresNonassignedFrames)
 TEST_F(NodeTest, IdleLooksFollowTheEnemyJustLostThenReturnToTheZone)
 {
   auto node = make();
+  node->gun_transform();
   EXPECT_EQ(node->idle_source(), tp::IdleLook::Source::Zone);
   node->time_ns(100000000);
-  node->on_target_state(state(100000000));
+  auto model = state(100000000);
+  model->center.x = 3.0;
+  model->center.z = 0.45;
+  node->on_target_state(model);
   std::vector<CVTarget> points;
   std::vector<Header> ticks;
   node->capture(&points, &ticks);
   node->on_publish_tick();
   node->time_ns(700000000);
   EXPECT_EQ(node->idle_source(), tp::IdleLook::Source::LastEnemy);
+  node->on_publish_tick();
+  ASSERT_EQ(points.size(), 1u);
+  EXPECT_NEAR(points[0].z, 0.45, 1e-6);
 }
 
 TEST_F(NodeTest, ModelAckIsSentAfterConsumptionWithTheInputStamp)

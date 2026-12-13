@@ -25,7 +25,7 @@ TargetManagerNode::TargetManagerNode(const rclcpp::NodeOptions & options)
 : Node("target_manager", options)
 {
   ManagerParams params{
-    declare_parameter("confidence_decay_tau_s", 0.30),
+    declare_parameter("confidence_decay_tau_s", 0.60),
     // Threshold equality uses the carried confidence's float32 precision.
     static_cast<double>(static_cast<float>(declare_parameter("assign_confidence", 0.60))),
     static_cast<double>(static_cast<float>(declare_parameter("clear_confidence", 0.40))),

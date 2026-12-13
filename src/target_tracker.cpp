@@ -66,7 +66,7 @@ public:
     // Unmeasured on hardware (../../docs/ROADMAP.md, track B); match the emulator's in sim.
     camera_latency_s_ = declare_parameter("camera_latency_s", 0.0);
     track_max_gap_s_ = declare_parameter("track_max_gap_s", 0.5);
-    confidence_tau_s_ = declare_parameter("confidence_decay_tau_s", 0.30);
+    confidence_tau_s_ = declare_parameter("confidence_decay_tau_s", 0.60);
     decay_confidence(0.0, 0.0, confidence_tau_s_);
     // How long a detection waits for the camera's TF at its capture time
     // before it is dropped; never matched to a newer pose. See README.md.
@@ -380,7 +380,7 @@ private:
       if (!tracker_) {
         tracker_.emplace(panel, T, t_sec, R_meas, params_);
         first_panel = panel;
-        confidence_.accept(det.confidence, t_sec);
+        confidence_.accept(det.confidence, t_sec, confidence_tau_s_);
         accepted_capture = true;
         continue;
       }
@@ -399,7 +399,7 @@ private:
         first_panel = panel;
       }
       if (result != StepResult::Outlier) {
-        confidence_.accept(det.confidence, t_sec);
+        confidence_.accept(det.confidence, t_sec, confidence_tau_s_);
         accepted_capture = true;
         if (!first_panel) {first_panel = panel;}
       }

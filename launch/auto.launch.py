@@ -731,7 +731,7 @@ def generate_launch_description():
         center_weight_arg, priority_class_bonus_arg, priority_class_ids_arg,
         enable_target_tracker_arg, target_state_topic_arg,
         DeclareLaunchArgument('enable_target_manager', default_value='true'),
-        DeclareLaunchArgument('confidence_decay_tau_s', default_value='0.30',
+        DeclareLaunchArgument('confidence_decay_tau_s', default_value='0.60',
                               description='Shared tracker/manager capture-confidence decay.'),
         tf_max_wait_s_arg, pose_latency_s_arg,
         dji_serial_bridge_node, pose_translator_node, match_wifi_guard_node,

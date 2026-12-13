@@ -303,7 +303,9 @@ Vector3d PointToCvTarget::idle_point_now(const rclcpp::Time & now)
       gun->first.y() + 3.0 * std::sin(gun->second), idle_height_m_};
   }
   Vector3d desired = source == IdleLook::Source::LastEnemy ? idle_.last_enemy() : zone;
-  desired.z() = idle_height_m_;
+  if (source != IdleLook::Source::LastEnemy || !std::isfinite(desired.z()) || desired.z() <= 0.0) {
+    desired.z() = idle_height_m_;
+  }
   return idle_.point(seconds(now), gun->first, gun->second, desired,
     idle_rate_rad_s_, idle_switch_rad_);
 }
