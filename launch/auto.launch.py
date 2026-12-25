@@ -462,8 +462,10 @@ def generate_launch_description():
             'panel_array_topic':    LaunchConfiguration('panel_array_topic'),
             'panel_topic':          LaunchConfiguration('panel_topic'),
             'ref_sys_topic':        LaunchConfiguration('ref_sys_topic'),
-            'center_weight':        LaunchConfiguration('center_weight'),
-            'priority_class_bonus': LaunchConfiguration('priority_class_bonus'),
+            'center_weight':        ParameterValue(
+                LaunchConfiguration('center_weight'), value_type=float),
+            'priority_class_bonus': ParameterValue(
+                LaunchConfiguration('priority_class_bonus'), value_type=float),
             'priority_class_ids':   LaunchConfiguration('priority_class_ids'),
         }],
         additional_env=shm_env,
