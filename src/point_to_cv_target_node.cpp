@@ -74,6 +74,13 @@ PointToCvTarget::PointToCvTarget(const rclcpp::NodeOptions & options)
   {
     throw std::invalid_argument("Team starts must be finite field coordinates");
   }
+  // Practice side without a referee, as localization's seed_explicit_team.
+  const auto explicit_team = declare_parameter("explicit_team", std::string(""));
+  if (!explicit_team.empty() && explicit_team != "red" && explicit_team != "blue") {
+    throw std::invalid_argument("explicit_team must be empty, red or blue");
+  }
+  explicit_team_ = !explicit_team.empty();
+  blue_ = explicit_team == "blue";
   idle_height_m_ = declare_parameter("idle_height_m", 0.15);
   idle_rate_rad_s_ = declare_parameter("idle_rate_rad_s", 0.5);
   idle_switch_rad_ = declare_parameter("idle_switch_rad", M_PI / 6.0);
@@ -265,11 +272,13 @@ std::optional<std::pair<Vector3d, double>> PointToCvTarget::gun_pose()
 
 void PointToCvTarget::on_ref_sys(const dji_serial_bridge::msg::RefSysStatus & msg)
 {
-  if (blue_ != msg.is_on_blue_team) {
+  // The blue bit reads 0 while robot_id is 0, which is no evidence against a set team.
+  const bool blue = explicit_team_ && msg.robot_id == 0 ? blue_ : msg.is_on_blue_team;
+  if (blue_ != blue) {
     idle_.reset();
     last_sent_point_.reset();
   }
-  blue_ = msg.is_on_blue_team;
+  blue_ = blue;
   if (std::isfinite(msg.delta_angle_got_hit_in) &&
     std::abs(msg.delta_angle_got_hit_in) <= static_cast<float>(M_PI))
   {

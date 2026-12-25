@@ -443,6 +443,8 @@ def generate_launch_description():
             'blue_start_y': ParameterValue(
                 LaunchConfiguration('blue_start_y'), value_type=float),
             'ref_sys_topic': LaunchConfiguration('ref_sys_topic'),
+            'explicit_team': ParameterValue(
+                LaunchConfiguration('seed_explicit_team'), value_type=str),
             'allow_latest_tf': ParameterValue(
                 LaunchConfiguration('allow_latest_tf'), value_type=bool),
             'tf_lookup_lag_s': ParameterValue(
@@ -706,7 +708,8 @@ def generate_launch_description():
                               description='Only UART input and raw pose translation; '
                               'no command producers or relay.'),
         DeclareLaunchArgument('seed_explicit_team', default_value='', choices=['', 'red', 'blue'],
-                              description='Practice navigation team without referee; '
+                              description='Practice team without referee, for navigation '
+                              'and the idle look; '
                               'never bypasses the AMCL referee gate.'),
         DeclareLaunchArgument(
             'allow_latest_tf', default_value='true', choices=['true', 'false'],

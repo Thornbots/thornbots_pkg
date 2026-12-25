@@ -350,6 +350,42 @@ TEST_F(NodeTest, IdleZoneUsesFieldNavigationToRawTransformForBothTeams)
   }
 }
 
+TEST_F(NodeTest, ExplicitTeamHoldsUntilTheRefereeAssignsOne)
+{
+  // Zone x in odom with navigation at the origin: blue looks at red's -2.7, red at blue's 4.1.
+  const auto look = [](Probe & node, int64_t at) {
+      node.time_ns(at);
+      node.idle_point();
+      node.time_ns(at + 20000000000LL);
+      return node.idle_point().x();
+    };
+  for (bool blue : {false, true}) {
+    rclcpp::NodeOptions options;
+    options.append_parameter_override("explicit_team", blue ? "blue" : "red");
+    auto node = std::make_shared<Probe>(options);
+    node->gun_transform();
+    node->navigation_transform(0.0, 0.0);
+    const double enemy = blue ? -2.7 : 4.1, own = blue ? 4.1 : -2.7;
+    EXPECT_NEAR(look(*node, 1000000000LL), enemy, 1e-6);
+    dji_serial_bridge::msg::RefSysStatus referee;
+    referee.delta_angle_got_hit_in = 123.0F;
+    referee.robot_id = 0;  // unassigned: the blue bit reads 0
+    node->on_ref_sys(referee);
+    EXPECT_NEAR(look(*node, 30000000000LL), enemy, 1e-6);
+    referee.robot_id = blue ? 7 : 107;  // the referee disagrees and wins
+    referee.is_on_blue_team = !blue;
+    node->on_ref_sys(referee);
+    EXPECT_NEAR(look(*node, 60000000000LL), own, 1e-6);
+    referee.robot_id = 0;  // a dropout keeps the assigned team
+    referee.is_on_blue_team = false;
+    node->on_ref_sys(referee);
+    EXPECT_NEAR(look(*node, 90000000000LL), own, 1e-6);
+  }
+  rclcpp::NodeOptions options;
+  options.append_parameter_override("explicit_team", "green");
+  EXPECT_THROW(std::make_shared<Probe>(options), std::invalid_argument);
+}
+
 TEST_F(NodeTest, ExplicitIdleZoneUsesFieldCoordinatesForEitherTeam)
 {
   for (bool blue : {false, true}) {

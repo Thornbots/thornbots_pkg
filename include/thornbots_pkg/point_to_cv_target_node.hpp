@@ -77,6 +77,7 @@ protected:
   IdleLook idle_;
   std::string idle_direction_;
   bool blue_ = false;
+  bool explicit_team_ = false;  // blue_ was configured; only an assigned robot_id changes it
   double red_start_x_, red_start_y_, blue_start_x_, blue_start_y_;
   std::optional<Vector3d> idle_zone_;
   double idle_height_m_, idle_rate_rad_s_, idle_switch_rad_;

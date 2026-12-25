@@ -969,7 +969,9 @@ measured values per robot (or the Spooky Scrim's (∓3.53, -0.426)) through
 ([startup options](../isaac-ros-startup/README.md#use)). The same arguments feed
 navigation, EKF/AMCL/saved-map SLAM priors, and operator field registration.
 The REF_SYS blue flag chooses the opposing team's pair, including late blue
-arrival and missing/zero robot ID.
+arrival and missing/zero robot ID. For practice without a referee,
+`seed_explicit_team:=red|blue` (the node's `explicit_team`) sets the team instead,
+until a REF_SYS with a nonzero robot ID arrives.
 
 For the robot service, set `AUTO_LAUNCH_ARGS="idle_direction:=hold"` in
 `/etc/thornbots/launch.env` and restart `thornbots` to hold instead of looking
