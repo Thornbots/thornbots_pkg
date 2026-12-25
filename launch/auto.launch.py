@@ -330,6 +330,12 @@ def generate_launch_description():
                           " else 'THORNBOTS_DDS_UNPINNED_RANGE'"]): 'SYSTEM_DEFAULT',
     }
 
+    # Restart one dead node in place: ending the launch would also drop detection and
+    # localization, and navigation cannot reseed away from the start. Hardware only, so
+    # a crash still fails a simulation run. README.md, "Node failures", covers each node.
+    # Capped because a killed node leaves about 0.5 MB in the host's /dev/shm.
+    respawn = {'respawn': real_hardware, 'respawn_delay': 2.0, 'respawn_max_retries': 100}
+
     # device/baudrate for dji_serial_bridge_node are left at its own defaults
     # (/dev/ttyTHS1, 115200) -- only the lidar's serial settings are exposed
     # as launch args here.
@@ -343,6 +349,7 @@ def generate_launch_description():
         # No remaps: ~/pose stays /dji_serial_bridge/pose, which sim's
         # pose_emulator publishes too. /pose is slam_toolbox's.
         additional_env=udp_env,
+        **respawn,
     )
 
     # Sole relay onto dji_serial_bridge_node's topics -- sentry_localization
@@ -380,9 +387,12 @@ def generate_launch_description():
         output='screen',
         condition=IfCondition(real_hardware),
         additional_env=shm_env,
+        **respawn,
     )
 
     # Arrival follows the nominal held firmware position from the relay.
+    # Not respawned: a new process heads for waypoint 0 from wherever the robot is,
+    # through walls. The MCB holds the last goal instead.
     waypoint_nav_node = Node(
         package='thornbots_nav',
         executable='waypoint_nav',
@@ -441,6 +451,7 @@ def generate_launch_description():
                 LaunchConfiguration('nav_tf_lookup_lag_s'), value_type=float),
         }],
         additional_env=udp_env,
+        **respawn,
     )
 
     # Picks the winning panel out of roi_depth_query's /cv/panel_detections
@@ -467,6 +478,7 @@ def generate_launch_description():
             'priority_class_ids':   LaunchConfiguration('priority_class_ids'),
         }],
         additional_env=shm_env,
+        **respawn,
     )
 
     # Tracks the selected robot's armor model in odom from /cv/robot_panels --
@@ -494,6 +506,7 @@ def generate_launch_description():
             ),
         }],
         additional_env=udp_env,
+        **respawn,
     )
 
     target_manager_node = Node(
@@ -510,6 +523,7 @@ def generate_launch_description():
             'confidence_decay_tau_s': ParameterValue(
                 LaunchConfiguration('confidence_decay_tau_s'), value_type=float),
         }],
+        **respawn,
     )
 
     # Published as scan_raw, not scan -- lidar_self_filter_node below is the
@@ -552,6 +566,7 @@ def generate_launch_description():
                 LaunchConfiguration('lidar_blind_angle_end'), value_type=float),
         }],
         additional_env=shm_env,
+        **respawn,
     )
 
     pose_translator_node = Node(
@@ -564,6 +579,7 @@ def generate_launch_description():
             'odom_frame': LaunchConfiguration('aim_frame'),
         }],
         additional_env=udp_env,
+        **respawn,
     )
 
     odom_tf_broadcaster_node = Node(
@@ -577,6 +593,7 @@ def generate_launch_description():
             'aim_frame': LaunchConfiguration('aim_frame'),
         }],
         additional_env=udp_env,
+        **respawn,
     )
 
     robot_description = ParameterValue(
@@ -601,6 +618,7 @@ def generate_launch_description():
             'publish_frequency': 1000.0,
         }],
         additional_env=udp_env,
+        **respawn,
     )
 
     match_wifi_guard_node = Node(
@@ -608,8 +626,11 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('match_wifi_off')),
         parameters=[{'request_file': LaunchConfiguration('match_wifi_request_file')}],
         additional_env=udp_env,
+        **respawn,
     )
 
+    # Not respawned: a new process would acknowledge the MCB's save request and then
+    # ignore it, because the mapping session died with the old one.
     mmm_node = Node(
         package='thornbots_pkg', executable='mmm', output='screen',
         condition=IfCondition(LaunchConfiguration('enable_mmm')),

@@ -61,14 +61,32 @@ PING / scan / odom / joints / referee / TF --[mmm]--> PING, slam_toolbox/reset, 
            \-[sim's cv_head_aim]--> /head_pan_cmd, /head_pitch_cmd (sim only, see sim/README.md)
 ```
 
+### Node failures
+
+On hardware, `auto.launch.py` handles a node that exits, for any reason, by itself:
+
+| Node | On exit | Why |
+| --- | --- | --- |
+| `dji_serial_bridge`, `mcb_relay`, `pose_translator`, `odom_tf_broadcaster`, `robot_state_publisher`, `lidar_self_filter`, `target_selector`, `target_tracker`, `target_manager`, `point_to_cv_target`, `match_wifi_guard` | restarted after 2 s, at most 100 times per launch, then left dead | Each rebuilds its state from live input. A permanent fault costs one process start every 2 s for a few minutes and leaves the other nodes alone. The cap bounds the shared memory that killed nodes leave behind (about 0.5 MB each) |
+| `sllidar_node` | restarted after 2 s, without limit | It exits on purpose while scanning will not start, for example with the lidar unplugged |
+| `waypoint_nav` | left dead | It restarts at waypoint 0, so mid-route it would send the robot straight at a wall. The MCB holds the last goal |
+| `mmm` | left dead | A new process would acknowledge a save for a session it no longer has. Restart the stack and map again |
+
+None of these ends the launch: a stack restart also drops detection and
+localization, and navigation can only seed near raw odometry zero. The launch log
+names each exit (`process has died`). After a restart `mcb_relay` sends no
+correction until localization passes its [startup gates](#mcb_relay) again; the
+MCB keeps the last one. Simulation (`real_hardware:=false`) restarts nothing, so a
+crash still shows up in a run. `sentry_localization` sets its own nodes' policy.
+
 ### match_wifi_guard
 
 `auto.launch.py match_wifi_off:=true` starts this C++ node; it is off by default,
 including in simulation where the MCB emulator starts in battle. It subscribes
 to `/dji_serial_bridge/ref_sys` (`RefSysStatus`, SensorDataQoS) and requires
 three consecutive messages with `game_stage == 4`. Any other stage resets the
-count. Once confirmed it attempts exactly one atomic request per node/container
-run, including when writing fails, and never reconnects on match end.
+count. Once confirmed it attempts exactly one atomic request per process,
+including when writing fails, and never reconnects on match end.
 `match_wifi_request_file` forwards to the node's `request_file` parameter.
 The ROS-free core tests cover debounce, one-shot behavior, exact contents,
 permissions, temporary-file cleanup and a missing parent directory.
