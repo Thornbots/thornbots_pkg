@@ -29,16 +29,22 @@ from ament_index_python.packages import get_package_share_directory
 
 from launch import LaunchDescription
 from launch.actions import (
-    DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, SetEnvironmentVariable,
-    UnsetEnvironmentVariable,
+    DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, OpaqueFunction,
+    SetEnvironmentVariable, SetLaunchConfiguration, UnsetEnvironmentVariable,
 )
-from launch.conditions import IfCondition, UnlessCondition
+from launch.conditions import evaluate_condition_expression, IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
     Command, EnvironmentVariable, LaunchConfiguration, PythonExpression
 )
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+
+
+def _canonical_real_hardware(context):
+    """Rewrite real_hardware to true/false so every consumer agrees; reject other values."""
+    on = evaluate_condition_expression(context, [LaunchConfiguration('real_hardware')])
+    return [SetLaunchConfiguration('real_hardware', 'true' if on else 'false')]
 
 
 def generate_launch_description():
@@ -647,6 +653,7 @@ def generate_launch_description():
     return LaunchDescription([
         # First: later defaults (mmm_room, autosave_map) read real_hardware.
         real_hardware_arg,
+        OpaqueFunction(function=_canonical_real_hardware),
         DeclareLaunchArgument('deterministic_epoch_zero', default_value='false',
                               description='Initialize the aim timers at simulated clock zero.'),
         DeclareLaunchArgument('match_wifi_off', default_value='false', choices=['true', 'false'],

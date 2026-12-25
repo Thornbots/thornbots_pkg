@@ -190,6 +190,7 @@ ros2 launch thornbots_pkg auto.launch.py real_hardware:=false
 
 `real_hardware` also sets `use_sim_time` (true when `real_hardware:=false`),
 and setting it false keeps the launch off the real serial devices.
+It accepts `true`/`1` and `false`/`0` in any case; other values stop the launch.
 
 `localization_mode` (`amcl` default since 2026-10-30, `mapping`, `slam`,
 `none`) picks the `map->nav_odom` owner. Under `mapping`, `load_map` defaults
