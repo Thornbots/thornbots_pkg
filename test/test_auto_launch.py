@@ -33,6 +33,53 @@ def test_argument_defaults_resolve_in_declaration_order(arguments):
     assert context.launch_configurations['mmm_room'] == expected
 
 
+def _nodes(entities):
+    from launch.actions import GroupAction
+    from launch_ros.actions import Node
+    for entity in entities:
+        if isinstance(entity, Node):
+            yield entity
+        elif isinstance(entity, GroupAction):
+            yield from _nodes(entity.get_sub_entities())
+
+
+def _resolve_real_hardware(value):
+    """Perform the declarations and normalisation in order, as a launch would."""
+    from launch.actions import OpaqueFunction
+
+    context = LaunchContext()
+    context.launch_configurations['real_hardware'] = value
+    description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    for entity in description.entities:
+        if isinstance(entity, DeclareLaunchArgument):
+            entity.visit(context)
+        elif isinstance(entity, OpaqueFunction):
+            for action in entity.visit(context):
+                action.visit(context)
+    return context, list(_nodes(description.entities))
+
+
+@pytest.mark.parametrize('value,hardware', [
+    ('true', True), ('True', True), ('TRUE', True), ('1', True),
+    ('false', False), ('False', False), ('0', False)])
+def test_every_real_hardware_spelling_agrees(value, hardware):
+    context, nodes = _resolve_real_hardware(value)
+    drivers = [n for n in nodes if n.node_executable in (
+        'dji_serial_bridge_node', 'mcb_relay', 'sllidar_node', 'waypoint_nav')]
+    assert len(drivers) == 4
+    assert [n.condition.evaluate(context) for n in drivers] == [hardware] * 4
+    # mmm_room defaults to use_sim_time; autosave_map to real_hardware.
+    assert context.launch_configurations['mmm_room'] == ('false' if hardware else 'true')
+    assert context.launch_configurations['autosave_map'] == ('true' if hardware else 'false')
+
+
+def test_unknown_real_hardware_spelling_is_rejected():
+    from launch.conditions import InvalidConditionExpressionError
+
+    with pytest.raises(InvalidConditionExpressionError):
+        _resolve_real_hardware('yes')
+
+
 REMOVED_ARGUMENTS = {
     'lead_enabled', 'firmware_latency_s', 'chase_settle_s', 'chase_margin_s',
     'v_muzzle', 'fire_lock_s', 'gimbal_lag_s',
