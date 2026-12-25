@@ -271,6 +271,57 @@ TEST(Hysteresis, StreakResetsWhenChallengerMarginLapses)
   EXPECT_EQ(h.track_id(), first_id + 1);
 }
 
+TEST(Hysteresis, AlternatingChallengersNeverSwitch)
+{
+  // Also 0.8 m apart, inside the gate of each other.
+  for (const double separation : {5.0, 0.8}) {
+    RobotHysteresis h(0.3, 5);
+    h.update({{A, {2.0, 0.0, 0.0}, 1.0}});
+    const auto first_id = h.track_id();
+    for (int i = 0; i < 20; ++i) {
+      const bool b_wins = i % 2 == 0;
+      EXPECT_EQ(
+        h.update({{A, {2.0, 0.0, 0.0}, 1.0}, {B, {2.0, 5.0, 0.0}, b_wins ? 2.0 : 1.5},
+            {C, {2.0, 5.0 + separation, 0.0}, b_wins ? 1.5 : 2.0}}),
+        std::optional<int>(A));
+    }
+    EXPECT_EQ(h.track_id(), first_id);
+  }
+}
+
+TEST(Hysteresis, SteadyMovingChallengerSwitchesOnceWhileKeysChange)
+{
+  RobotHysteresis h(0.3, 5);
+  h.update({{A, {2.0, 0.0, 0.0}, 1.0}});
+  const auto first_id = h.track_id();
+  for (int i = 0; i < 12; ++i) {
+    const int b_key = i % 2 == 0 ? B : C;
+    const double y = 5.0 + 0.1 * i;
+    const auto winner = h.update({{A, {2.0, 0.0, 0.0}, 1.0}, {b_key, {2.0, y, 0.0}, 2.0}});
+    EXPECT_EQ(winner, std::optional<int>(i < 4 ? A : b_key)) << i;
+  }
+  EXPECT_EQ(h.track_id(), first_id + 1);
+}
+
+TEST(Hysteresis, ChallengerDisappearingRestartsItsCount)
+{
+  const ClusterInfo incumbent{A, {2.0, 0.0, 0.0}, 1.0};
+  const ClusterInfo challenger{B, {2.0, 5.0, 0.0}, 2.0};
+  for (const auto & gap : {std::vector<ClusterInfo>{incumbent}, std::vector<ClusterInfo>{}}) {
+    RobotHysteresis h(0.3, 3);
+    h.update({incumbent});
+    const auto first_id = h.track_id();
+    h.update({incumbent, challenger});
+    h.update({incumbent, challenger});
+    h.update(gap);
+    h.update({incumbent, challenger});
+    EXPECT_EQ(h.update({incumbent, challenger}), std::optional<int>(A));
+    EXPECT_EQ(h.track_id(), first_id);
+    EXPECT_EQ(h.update({incumbent, challenger}), std::optional<int>(B));
+    EXPECT_EQ(h.track_id(), first_id + 1);
+  }
+}
+
 TEST(Hysteresis, ReacquiresWhenIncumbentLost)
 {
   RobotHysteresis h(0.3, 3, 1.0);

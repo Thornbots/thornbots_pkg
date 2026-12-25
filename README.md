@@ -401,8 +401,10 @@ visible panels, and one panel per frame drops the armor model's spin lock.
 Hysteresis is per robot, since a spinning robot's panels vanish every
 0.5-1s (145 degree exposure cone, 1-2Hz spin) and panel stickiness would
 delay correct handoffs. `RobotHysteresis` keeps the incumbent's last centroid;
-the nearest cluster continues it, and a challenger must win by `switch_margin`
-(0.3) for `switch_hold_frames` (5) frames. Acquisition is immediate when there
+the nearest cluster continues it, and one challenger must win by `switch_margin`
+(0.3) for `switch_hold_frames` (5) consecutive frames. The challenger is also
+followed by position (cluster keys change between frames), so a different
+robot, or a frame without it, restarts the count. Acquisition is immediate when there
 is no incumbent or the nearest match is beyond `gate_radius_m`.
 Empty detection frames leave the incumbent and its `robot_track_id` unchanged;
 reappearance within the default 1 m gate retains the ID, including after a
