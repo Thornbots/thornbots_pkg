@@ -94,6 +94,23 @@ def test_planner_arguments_moved_to_the_mcb_are_not_declared():
     assert {'cv_target_publish_rate_hz', 'idle_direction', 'target_state_topic'} <= declared
 
 
+def test_lidar_driver_respawns_after_a_failed_start(monkeypatch):
+    import launch_ros.actions
+
+    nodes = {}
+
+    class RecordingNode(launch_ros.actions.Node):
+
+        def __init__(self, **kwargs):
+            nodes[kwargs.get('name', kwargs['executable'])] = kwargs
+            super().__init__(**kwargs)
+
+    monkeypatch.setattr(launch_ros.actions, 'Node', RecordingNode)
+    PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(LaunchContext())
+    assert nodes['sllidar_node']['respawn'] is True
+    assert nodes['sllidar_node']['respawn_delay'] > 0
+
+
 def _description_with(environment, arguments=None):
     """Perform the DDS environment actions and return the resulting process env."""
     import os

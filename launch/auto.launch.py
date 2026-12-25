@@ -532,6 +532,9 @@ def generate_launch_description():
             'use_sim_time': use_sim_time,
         }],
         additional_env=shm_env,
+        # The driver exits when it cannot start scanning; nothing else restarts it.
+        respawn=True,
+        respawn_delay=2.0,
     )
 
     lidar_self_filter_node = Node(
