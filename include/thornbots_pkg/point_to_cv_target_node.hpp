@@ -64,7 +64,8 @@ protected:
   geometry_msgs::msg::TransformStamped lookup_tf(
     const std::string & target, const std::string & source, double lag_s);
   void count_latest_tf_fallback();
-  Vector3d idle_point_now(const rclcpp::Time & now);
+  // nullopt until there is a muzzle pose or a previously sent point.
+  std::optional<Vector3d> idle_point_now(const rclcpp::Time & now);
   virtual rclcpp::Time clock_now() const {return get_clock()->now();}
 
   // Unset tick/ack functions mean the bench topic is off.

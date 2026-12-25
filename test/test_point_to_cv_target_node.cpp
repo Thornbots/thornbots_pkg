@@ -19,6 +19,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <memory>
 #include <limits>
 #include <optional>
@@ -79,6 +80,9 @@ public:
     tf.transform.rotation.w = 1.0;
     tf_buffer_->setTransform(tf, "test", false);
   }
+  void set_transform(const geometry_msgs::msg::TransformStamped & tf)
+  {tf_buffer_->setTransform(tf, "test", true);}
+  void clear_transforms() {tf_buffer_ = std::make_shared<tf2_ros::Buffer>(get_clock());}
   uint32_t fallbacks() const {return latest_tf_fallbacks_;}
   void navigation_transform(double team_start_x, double team_start_y)
   {
@@ -90,7 +94,7 @@ public:
     tf.transform.rotation.w = 1.0;
     tf_buffer_->setTransform(tf, "test", true);
   }
-  tp::Vector3d idle_point() {return idle_point_now(clock_now());}
+  tp::Vector3d idle_point() {return idle_point_now(clock_now()).value();}
   tp::IdleLook::Source idle_source() const
   {return idle_.source(clock_now().seconds(), 0.0, false);}
   tp::Vector3d last_enemy() const {return idle_.last_enemy();}
@@ -139,6 +143,7 @@ protected:
 TEST_F(NodeTest, NoTargetTickPublishesAnIdleLookWithHitTurnPermission)
 {
   auto node = make();
+  node->gun_transform();
   std::vector<CVTarget> points;
   std::vector<Header> ticks;
   node->capture(&points, &ticks);
@@ -174,6 +179,7 @@ TEST_F(NodeTest, ActiveTargetTickSendsNoPointButStillTicks)
 TEST_F(NodeTest, IdleResumesAtReceiptBasedLinkExpiry)
 {
   auto node = make();
+  node->gun_transform();
   auto model = state(300000000);
   model->detection_stamp = rclcpp::Time(int64_t{100000000}, RCL_ROS_TIME);
   node->time_ns(325000000);
@@ -202,6 +208,7 @@ TEST_F(NodeTest, IdleResumesAtReceiptBasedLinkExpiry)
 TEST_F(NodeTest, NonassignedFramesDoNotHoldOffIdleLooks)
 {
   auto node = make();
+  node->gun_transform();
   node->on_target_state(state(100000000, false));
   std::vector<CVTarget> points;
   std::vector<Header> ticks;
@@ -313,6 +320,7 @@ TEST_F(NodeTest, RemovedPlannerParametersAreNotDeclared)
 TEST_F(NodeTest, ClearImmediatelyReleasesAndKeepsLastAssignedEnemy)
 {
   auto node = make(); auto model = state(100000000); model->center.x = 4.0;
+  node->gun_transform();
   node->on_target_state(model);
   auto clear = state(120000000, false); clear->clear = true;
   node->on_target_state(clear);
@@ -392,25 +400,57 @@ TEST_F(NodeTest, HitTurnPermissionFollowsIdleVersusTargetFrames)
   EXPECT_TRUE(points.back().turn_to_hit);
 }
 
-TEST_F(NodeTest, MissingGunTransformDoesNotPublishAFieldPointAsRaw)
+TEST_F(NodeTest, NoIdlePointIsSentUntilTheMuzzlePoseIsKnown)
 {
   auto node = std::make_shared<Probe>(rclcpp::NodeOptions());
   std::vector<CVTarget> points;
   std::vector<Header> ticks;
   node->capture(&points, &ticks);
   node->on_publish_tick();
-  EXPECT_FLOAT_EQ(points.back().x, 0.0);
   dji_serial_bridge::msg::RefSysStatus ref;
   ref.delta_angle_got_hit_in = 123.0;
   ref.is_on_blue_team = true;
   ref.robot_id = 0;
   node->on_ref_sys(ref);
   node->on_publish_tick();
-  EXPECT_FLOAT_EQ(points.back().x, 0.0);
-  ref.is_on_blue_team = false;
+  EXPECT_TRUE(points.empty());
+  ASSERT_EQ(ticks.size(), 2u);
+  EXPECT_EQ(ticks.back().frame_id, "");
+
+  // Muzzle at (3, 2) facing +y: the first point lies along that bearing, not at the origin.
+  geometry_msgs::msg::TransformStamped tf;
+  tf.header.frame_id = "odom";
+  tf.child_frame_id = "muzzle";
+  tf.transform.translation.x = 3.0;
+  tf.transform.translation.y = 2.0;
+  tf.transform.rotation.z = std::sqrt(0.5);
+  tf.transform.rotation.w = std::sqrt(0.5);
+  node->set_transform(tf);
+  node->on_publish_tick();
+  ASSERT_EQ(points.size(), 1u);
+  EXPECT_NEAR(points.back().x, 3.0, 1e-5);
+  EXPECT_NEAR(points.back().y, 5.0, 1e-5);
+}
+
+TEST_F(NodeTest, TeamChangeWithoutMuzzlePoseSendsNoPoint)
+{
+  auto node = std::make_shared<Probe>(rclcpp::NodeOptions());
+  std::vector<CVTarget> points;
+  std::vector<Header> ticks;
+  node->capture(&points, &ticks);
+  node->gun_transform();
+  node->on_publish_tick();
+  ASSERT_EQ(points.size(), 1u);
+  node->clear_transforms();
+  node->on_publish_tick();
+  ASSERT_EQ(points.size(), 2u);  // the last point is held
+  EXPECT_EQ(points[1].x, points[0].x);
+  dji_serial_bridge::msg::RefSysStatus ref;
+  ref.delta_angle_got_hit_in = 123.0;
+  ref.is_on_blue_team = true;
   node->on_ref_sys(ref);
   node->on_publish_tick();
-  EXPECT_FLOAT_EQ(points.back().x, 0.0);
+  EXPECT_EQ(points.size(), 2u);
 }
 
 TEST_F(NodeTest, StrictTfReadsTheStampedPoseAndCountsMissesOnlyOnceTheTreeIsUp)
@@ -431,7 +471,7 @@ TEST_F(NodeTest, StrictTfReadsTheStampedPoseAndCountsMissesOnlyOnceTheTreeIsUp)
   node->gun_transform_at(130000000, 4.0);
   node->on_publish_tick();  // 120 ms lies inside [100, 130] ms: interpolated, not latest
   EXPECT_EQ(node->fallbacks(), 0u);
-  EXPECT_EQ(points.size(), 2u);
+  EXPECT_EQ(points.size(), 1u);
   node->time_ns(300000000);
   node->on_publish_tick();  // 280 ms is past the newest TF: the robot would fall back to latest
   EXPECT_GE(node->fallbacks(), 1u);

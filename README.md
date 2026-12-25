@@ -927,9 +927,9 @@ chassis-relative hit angle. With neither recent event, `idle_direction:=zone`
 (default) looks at the enemy's starting zone; `idle_direction:=hold` follows the
 current gun direction. Idle yaw changes at most `idle_rate_rad_s` (0.5 rad/s); a
 new bearing must differ by `idle_switch_rad` (pi/6) before adoption. Hit/hold
-looks follow the actual gun so firmware hit turns are not pulled back. Before
-muzzle TF is available, idle frames retain the last commanded point, or the
-muzzle bearing at boot. Zone points are field coordinates transformed through
+looks follow the actual gun so firmware hit turns are not pulled back. Without
+muzzle TF, idle frames retain the last commanded point; with none (boot, or
+just after a team change) no `CV_TARGET` is sent until the TF arrives. Zone points are field coordinates transformed through
 `nav_odom -> odom` before publication; until that transform exists the point
 holds the muzzle bearing and never sends field coordinates as raw points.
 
