@@ -106,6 +106,8 @@ public:
   explicit Workflow(Protocol & protocol);
   void start_session();
   void setup_result(bool mapping_mode, bool success);
+  // The MCB enters Done on any save from Ready, so a non-Ready save there needs a 4.
+  void save_requested(SaveDecision decision);
   void save_result(bool ready_save, bool success);
   // Call after Protocol::tick; pose evidence selects 2/4 only after mapping setup.
   void tick(bool at_start, double now);

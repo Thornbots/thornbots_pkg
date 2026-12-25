@@ -315,6 +315,7 @@ private:
   void save_now()
   {
     const auto decision = core::decide_save(ready_, saving_, at_start(), protocol_.completed_even());
+    workflow_.save_requested(decision);
     if (decision == core::SaveDecision::Ignore) {
       RCLCPP_ERROR(get_logger(), "MMM save ignored: setup incomplete or save busy");
       return;

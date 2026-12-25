@@ -121,6 +121,9 @@ unvalidated until this guard passes; required files and directories are fsynced
 before publishing `snapshot/` or requesting shutdown. Incomplete saves
 are recovery material; registration and deployment remain manual steps. A failed
 Ready save sends 4 and waits for its exchange before announcing 2 again at start.
+So does a save taken as incomplete while the MCB may be in Ready (a 2 completed,
+pending or timed out with no later 4): the MCB is in Done until that 4, which
+is sent once the incomplete save finishes.
 
 A controller-started MMM outside `localization_mode:=mapping` (a normal amcl boot) is refused: the
 Jetson sends 6 and the MCB goes Setup→Done. MMM runs only on sentry, where Done disables drive
