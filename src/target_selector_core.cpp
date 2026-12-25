@@ -122,6 +122,22 @@ Point3 cluster_centroid(const std::vector<Point3> & panels, const std::vector<in
   return {sum.x / n, sum.y / n, sum.z / n};
 }
 
+namespace
+{
+double distance(const Point3 & a, const Point3 & b)
+{
+  return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+const ClusterInfo * nearest(const std::vector<ClusterInfo> & clusters, const Point3 & point)
+{
+  return &*std::min_element(
+    clusters.begin(), clusters.end(), [&point](const ClusterInfo & a, const ClusterInfo & b) {
+      return distance(a.centroid, point) < distance(b.centroid, point);
+    });
+}
+}  // namespace
+
 RobotHysteresis::RobotHysteresis(double switch_margin, int switch_hold_frames, double gate_radius_m)
 : switch_margin_(switch_margin), switch_hold_frames_(switch_hold_frames),
   gate_radius_m_(gate_radius_m) {}
@@ -129,6 +145,7 @@ RobotHysteresis::RobotHysteresis(double switch_margin, int switch_hold_frames, d
 std::optional<int> RobotHysteresis::update(const std::vector<ClusterInfo> & clusters)
 {
   if (clusters.empty()) {
+    drop_challenger();  // its frames must be consecutive
     return std::nullopt;
   }
   // First of equal maxima wins, as in the Python max().
@@ -144,41 +161,27 @@ std::optional<int> RobotHysteresis::update(const std::vector<ClusterInfo> & clus
     return best->key;
   }
 
-  const Point3 inc = *incumbent_centroid_;
-  auto dist = [&inc](const ClusterInfo & c) {
-      return std::sqrt(
-        (c.centroid.x - inc.x) * (c.centroid.x - inc.x) +
-        (c.centroid.y - inc.y) * (c.centroid.y - inc.y) +
-        (c.centroid.z - inc.z) * (c.centroid.z - inc.z));
-    };
-  const ClusterInfo * match = &clusters[0];
-  double match_dist = dist(clusters[0]);
-  for (const auto & c : clusters) {
-    const double d = dist(c);
-    if (d < match_dist) {
-      match = &c;
-      match_dist = d;
-    }
-  }
-  if (match_dist > gate_radius_m_) {
+  const ClusterInfo * match = nearest(clusters, *incumbent_centroid_);
+  if (distance(match->centroid, *incumbent_centroid_) > gate_radius_m_) {
     acquire(*best);  // incumbent lost track entirely
     return best->key;
   }
 
-  if (best == match || best->score <= match->score) {
-    challenge_streak_ = 0;
-    incumbent_centroid_ = match->centroid;
-    return match->key;
-  }
-
-  if (best->score >= match->score + switch_margin_) {
-    ++challenge_streak_;
+  if (best != match && best->score > match->score &&
+    best->score >= match->score + switch_margin_)
+  {
+    // Keys are per-frame panel indices, so the challenger is followed by position.
+    const bool same = challenger_centroid_ &&
+      nearest(clusters, *challenger_centroid_) == best &&
+      distance(best->centroid, *challenger_centroid_) <= gate_radius_m_;
+    challenge_streak_ = same ? challenge_streak_ + 1 : 1;
+    challenger_centroid_ = best->centroid;
     if (challenge_streak_ >= switch_hold_frames_) {
       acquire(*best);
       return best->key;
     }
   } else {
-    challenge_streak_ = 0;
+    drop_challenger();
   }
 
   incumbent_centroid_ = match->centroid;
@@ -188,8 +191,14 @@ std::optional<int> RobotHysteresis::update(const std::vector<ClusterInfo> & clus
 void RobotHysteresis::acquire(const ClusterInfo & cluster)
 {
   track_id_ = next_id_++;
-  challenge_streak_ = 0;
+  drop_challenger();
   incumbent_centroid_ = cluster.centroid;
+}
+
+void RobotHysteresis::drop_challenger()
+{
+  challenge_streak_ = 0;
+  challenger_centroid_.reset();
 }
 
 }  // namespace thornbots_pkg

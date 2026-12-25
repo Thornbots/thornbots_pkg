@@ -67,9 +67,9 @@ struct ClusterInfo
   double score;
 };
 
-// Robot-level switch hysteresis: a challenger must beat the incumbent's score
-// by switch_margin for switch_hold_frames consecutive frames. Continuity is by
-// nearest centroid to the incumbent (within gate_radius_m, else re-acquire);
+// Robot-level switch hysteresis: one challenger must beat the incumbent's score
+// by switch_margin for switch_hold_frames consecutive frames. Both are followed
+// by nearest centroid within gate_radius_m (a lost incumbent re-acquires);
 // acquiring from no incumbent is immediate.
 class RobotHysteresis
 {
@@ -83,12 +83,14 @@ public:
 
 private:
   void acquire(const ClusterInfo & cluster);
+  void drop_challenger();
 
   double switch_margin_;
   int switch_hold_frames_;
   double gate_radius_m_;
   uint32_t track_id_ = 0;
   std::optional<Point3> incumbent_centroid_;
+  std::optional<Point3> challenger_centroid_;
   int challenge_streak_ = 0;
   uint32_t next_id_ = 1;
 };
