@@ -167,20 +167,27 @@ public:
       subscribe<dji_serial_bridge::msg::ArmorKeypointsArray>(
         declare_parameter("keypoints_topic", std::string("/cv/armor_keypoints")), "YOLO26",
         [this](const auto &) {stale_.detection(wall_now());});
-      // Tracked states are the active decisions; idle looks show the aiming node still runs.
+      // target_manager clears once decayed confidence reaches clear_confidence; 50 ms of slack.
+      stale_.limit = positive("confidence_decay_tau_s", 0.60) *
+        std::log(1.0 / positive("clear_confidence", 0.40)) + 0.05;
+      // Non-clear sends are active decisions; idle looks show the aiming node still runs.
       subscribe<dji_serial_bridge::msg::TargetState>("/cv/target_state", "CV states",
-        [this](const auto &) {stale_.decision(wall_now(), true);});
+        [this](const auto & m) {stale_.decision(wall_now(), !m.clear);});
       subscribe<dji_serial_bridge::msg::CVTarget>("/cv/target", "CV idle looks",
         [this](const auto &) {stale_.decision(wall_now(), false);});
     }
     if (camera_) {
       subscribe<sensor_msgs::msg::Image>(
         declare_parameter("camera_topic", std::string("/color/image_raw")), "camera");
-      subscribe<std_msgs::msg::Header>("/cv/tracker/measurement", "measurement",
-        [this](const auto & m) {measurements_.push_back({wall_now(), stamp(m.stamp)});});
-      subscribe<dji_serial_bridge::msg::TargetState>("/cv/target_state", "TargetState",
-        [this](const auto &) {
-          pending_states_.push_back({wall_now(), now().seconds()});
+      // Not /cv/target_state: target_manager also sends timer refreshes and clears.
+      subscribe<dji_serial_bridge::msg::TargetState>("/cv/tracker/target_state", "tracker state",
+        [this](const auto & m) {
+          if (!m.valid || m.clear) {return;}
+          ++tracker_states_;
+          const double capture = stamp(m.input_stamp);
+          if (capture <= 0) {return;}
+          latencies_.push_back(now().seconds() - capture);
+          event("capture-state latency", capture, latencies_.back());
         });
     }
     std::ofstream config(directory_ / "config.txt");
@@ -220,7 +227,6 @@ public:
         !get_parameter("use_sim_time").as_bool())) {++clock_jumps_;}
       if (t != prev_ros) {last_clock_progress_ = w;}
       prev_ros = t; prev_wall = w;
-      pair_latency(w);
       map_pose(w);
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -383,30 +389,11 @@ private:
     out.flush();
     if (!out) {throw std::runtime_error("graph write failed");}
   }
-  void pair_latency(double wall)
-  {
-    auto it = pending_states_.begin();
-    while (it != pending_states_.end()) {
-      if (wall - it->first < 0.01) {++it; continue;}
-      double distance = 0.003, capture = 0;
-      for (const auto & measurement : measurements_) {
-        const double separation = std::abs(it->first - measurement.first);
-        if (separation <= distance) {distance = separation; capture = measurement.second;}
-      }
-      if (capture > 0) {
-        latencies_.push_back(it->second - capture);
-        event("capture-state latency proxy", capture, it->second - capture);
-      }
-      it = pending_states_.erase(it);
-    }
-    measurements_.erase(std::remove_if(measurements_.begin(), measurements_.end(),
-      [wall](const auto & m) {return wall - m.first > 1;}), measurements_.end());
-  }
   void camera_results(std::vector<rc::Result> & results)
   {
     results.push_back(streams_["camera"].cadence("camera delivered fps", start_, end_, camera_hz_, 0.2, 0.2));
     results.push_back(rc::detector_cadence(streams_["YOLO"], streams_["YOLO26"], start_, end_, yolo_hz_));
-    results.push_back(rc::latency_score(latencies_, streams_["TargetState"].count,
+    results.push_back(rc::latency_score(latencies_, tracker_states_,
       future_limit_, latency_limit_));
   }
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
@@ -419,7 +406,6 @@ private:
   rc::StaleCV stale_;
   std::filesystem::path directory_;
   std::ofstream events_, logs_;
-  std::vector<std::pair<double, double>> pending_states_, measurements_;
   std::vector<double> latencies_;
   double duration_, warmup_, stale_limit_, future_limit_, raw_xy_, loc_xy_, yaw_limit_;
   double pose_hz_, camera_hz_, yolo_hz_, latency_limit_, start_ = 0, end_ = 0, wall_start_ = 0;
@@ -427,7 +413,7 @@ private:
   int bins_;
   bool slam_running_ = false, amcl_running_ = false;
   bool recording_ = false, camera_, stale_cv_, require_ref_, require_rf2o_, require_loc_;
-  size_t clock_jumps_ = 0, ref_assigned_ = 0, rf2o_failed_ = 0, rf2o_no_increment_ = 0;
+  size_t tracker_states_ = 0, clock_jumps_ = 0, ref_assigned_ = 0, rf2o_failed_ = 0, rf2o_no_increment_ = 0;
   size_t rf2o_reports_ = 0, slam_reports_ = 0, amcl_reports_ = 0;
 };
 
