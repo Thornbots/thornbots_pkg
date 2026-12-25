@@ -320,6 +320,7 @@ private:
       return;
     }
     validated_ = decision == core::SaveDecision::Ready;
+    output_.clear();  // an early failure must not quarantine an earlier save's directory
     if (validated_ && !parked_guard()) {
       save_finished(false, "Ready save lost fresh parked input evidence");
       return;
