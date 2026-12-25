@@ -78,7 +78,7 @@ TEST(Relocalizer, SmallOrUncertainOffsetsAreNotSent)
   Relocalizer rel;
   drive(rel, 0.0, 0.5);
   EXPECT_FALSE(rel.decide(0.4, 0.04, 0.0, 1e-6, 0.5));  // under 0.05 m
-  EXPECT_FALSE(rel.decide(0.4, 0.10, 0.0, 0.03 * 0.03, 0.5));  // std over max_std_m
+  EXPECT_FALSE(rel.decide(0.4, 0.60, 0.0, 0.16 * 0.16, 0.5));  // std over max_std_m
   // 0.055 m clears the threshold but not 3 sigma of 0.019 m.
   EXPECT_FALSE(rel.decide(0.4, 0.055, 0.0, 0.019 * 0.019, 0.5));
 }
@@ -177,13 +177,51 @@ TEST(Relocalizer, BothTeamStartsRecoverAfterFirstFrameIsLost)
   }
 }
 
+namespace
+{
+// The EKF's xy variance this long after a scan fix: rf2o's 0.0004 m^2 plus ekf.yaml's
+// process noise. ekf_node measured 0.035 to 0.117 m std with an 11.2 Hz scan.
+double ekf_variance(double since_scan_s) {return 0.0004 + 0.08 * since_scan_s;}
+}  // namespace
+
+TEST(Relocalizer, SteadyEkfGetsTheFieldStartAndItsRetriesToAParkedMcb)
+{
+  constexpr double kScan = 1.0 / 11.2, kFilter = 1.0 / 30.0;
+  for (int phase = 0; phase < 20; ++phase) {
+    Relocalizer rel;
+    unsigned sent = 0;
+    for (int i = 0; i < 150; ++i) {
+      const double t = 1.0 + i * kFilter;
+      rel.add_odom(t, 0.0, 0.0, 0.0, 0.0);
+      // Each fix is applied on the next filter cycle, so up to one cycle late.
+      const double since_scan = std::fmod(t + phase * kScan / 20.0, kScan) + kFilter;
+      const auto out = rel.decide(t, -5.25, -3.0, ekf_variance(since_scan), t);
+      if (out) {
+        ++sent;
+        EXPECT_NEAR(out->x, -5.25, 1e-9);
+        EXPECT_NEAR(out->y, -3.0, 1e-9);
+        EXPECT_LT(t, 3.0);
+      }
+    }
+    EXPECT_EQ(sent, 4u) << "phase " << phase;  // no PING 7, so the first send and all retries
+  }
+}
+
+TEST(Relocalizer, EkfWithoutScanFixesIsRejected)
+{
+  Relocalizer rel;
+  rel.add_odom(1.0, 0.0, 0.0, 0.0, 0.0);
+  EXPECT_FALSE(rel.decide(1.0, -5.25, -3.0, ekf_variance(0.30), 1.0));
+  EXPECT_TRUE(rel.decide(1.0, -5.25, -3.0, ekf_variance(0.21), 1.0));  // one missed scan
+}
+
 TEST(Relocalizer, RetryStillRequiresConfidentFreshLocalization)
 {
   Relocalizer rel;
   rel.add_odom(1.0, 0.0, 0.0, 0.0, 0.0);
   ASSERT_TRUE(rel.decide(1.0, -3.53, 0.0, 1e-6, 1.0));
   rel.add_odom(2.0, 0.0, 0.0, 0.0, 0.0);
-  EXPECT_FALSE(rel.decide(2.0, -3.53, 0.0, 0.01, 2.0));
+  EXPECT_FALSE(rel.decide(2.0, -3.53, 0.0, 0.03, 2.0));
   EXPECT_FALSE(rel.decide(0.0, -3.53, 0.0, 1e-6, 2.0));
   EXPECT_TRUE(rel.decide(2.0, -3.53, 0.0, 1e-6, 2.0));
 }

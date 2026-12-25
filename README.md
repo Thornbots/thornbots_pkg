@@ -803,8 +803,13 @@ The proposed AMCL policy is subject to review; defaults live in the node/core:
 | Hold / refresh | 0.3 s / 1.0 s | bound send rate; refresh while global data remains valid |
 | Retries | three | recalculate from fresh inputs; PING 7 after the latest send stops remaining retries |
 
-The fallback retains its 0.02 m std, 0.05 m / 3-sigma trigger and 0.3 s hold;
-it shares input freshness and fresh-input retries. A clock reset or >1 m raw
+The fallback has a 0.15 m maximum std, a 0.05 m / 3-sigma trigger and a 0.3 s hold.
+Its input is the EKF, whose process noise (0.08 m²/s, also when parked) grows the xy
+std from 0.02 m at each scan fix to about 0.12 m before the next. The limit accepts
+that and one missed scan, and rejects a filter that has gone 0.28 s without a scan
+fix. With `use_rf2o:=true` the trigger is therefore 0.1 to 0.35 m, so
+the MCB gets its field start and not small later corrections.
+The fallback shares input freshness and fresh-input retries. A clock reset or >1 m raw
 step clears history and startup state. The startup prior only rejects an implausible
 first fix; subsequent corrections use absolute map poses. A wrong AMCL basin
 stays unlocalized until the source recovers or an operator resets localization. Covariance must be finite and positive
