@@ -64,7 +64,7 @@ public:
     p.absolute_policy = declare_parameter("absolute_pose", true);
     p.error_threshold_m = declare_parameter("error_threshold_meters", p.absolute_policy ? 0.10 : 0.05);
     p.n_sigma = declare_parameter("n_sigma", p.absolute_policy ? 0.5 : 3.0);
-    p.max_std_m = declare_parameter("max_std_m", p.absolute_policy ? 0.35 : 0.02);
+    p.max_std_m = declare_parameter("max_std_m", p.absolute_policy ? 0.35 : p.max_std_m);
     // Placeholders, unmeasured: one UART leg (USB-serial latency timer
     // included), the MCB's poll of its RX buffer, and their spread.
     p.uart_latency_s = declare_parameter("uart_latency_s", 0.005);

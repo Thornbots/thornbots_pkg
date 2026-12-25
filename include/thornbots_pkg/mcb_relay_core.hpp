@@ -47,7 +47,9 @@ public:
   {
     double error_threshold_m = 0.05;
     double n_sigma = 3.0;
-    double max_std_m = 0.02;
+    // Fallback input is the EKF, whose std regrows from 0.02 m after each scan fix
+    // (0.08 m^2/s): up to 0.12 m between fixes, past 0.15 m 0.28 s after the last one.
+    double max_std_m = 0.15;
     double uart_latency_s = 0.005;
     double mcb_read_delay_s = 0.002;
     double latency_std_s = 0.003;
