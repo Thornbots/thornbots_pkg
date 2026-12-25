@@ -238,6 +238,19 @@ TEST_F(ManagerNodeTest, RefreshForwardsNewEvidenceAtItsCarriedTrueTime)
   EXPECT_EQ(node.sent.back().confidence, next->confidence);
 }
 
+TEST_F(ManagerNodeTest, StampEqualToTheDecisionTimeKeepsTheTarget)
+{
+  // 1.128 s is one ulp apart as sec + nanosec * 1e-9 and as nanoseconds / 1e9.
+  Probe node; node.consume(model()); auto next = model();
+  node.time_ns = 1128000000;
+  next->header.stamp.nanosec = 128000000;
+  next->center.x += 0.2;
+  node.consume(next);
+  ASSERT_EQ(node.sent.size(), 2u);
+  EXPECT_FALSE(node.sent.back().clear);
+  EXPECT_EQ(node.sent.back().header, next->header);
+}
+
 TEST_F(ManagerNodeTest, TimerClearIsFreshZeroModelWithReleasedIdentity)
 {
   Probe node; node.consume(model());

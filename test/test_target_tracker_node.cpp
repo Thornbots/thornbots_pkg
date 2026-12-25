@@ -322,7 +322,7 @@ TEST_F(TrackerRosTest, SimDetectionStreamHandoffMeasurements)
             << " clear=" << clear << " first_from_capture_ms=" << (first - 9.96) * 1000.0
             << " clear_from_delivery_ms=" << (clear_time - last_delivery) * 1000.0
             << " clear_from_capture_ms=" << (clear_time - last_capture) * 1000.0 << std::endl;
-  EXPECT_GE(assign, 1u); EXPECT_GE(clear, 1u);
+  EXPECT_EQ(assign, 1u); EXPECT_EQ(clear, 1u);
   EXPECT_LT(assign + update + refresh, raw.size());
   EXPECT_GE(first, 10.0);
   EXPECT_GE(clear_time, last_delivery);
