@@ -92,13 +92,22 @@ TEST(RoomCheck, StaleCvNeedsLiveTargetAndCutoffEvidence)
   EXPECT_EQ(cv.score(10).status, "FAIL");
   cv.detection(1); cv.detection(1.1);
   cv.decision(1.15, true);
-  cv.decision(1.4, false); cv.decision(1.5, false);
+  cv.decision(1.8, false); cv.decision(1.9, false);
   EXPECT_EQ(cv.score(3).status, "PASS");
-  cv.decision(1.31, true);
+  cv.decision(1.71, true);
   EXPECT_EQ(cv.score(3).status, "FAIL");
   const auto info = rc::diagnostic(cv.score(3));
   EXPECT_EQ(info.status, "INFO");
   EXPECT_EQ(info.detail.rfind("FAIL (diagnostic only): ", 0), 0u);
+}
+TEST(RoomCheck, StaleCvAllowsTheDecayWindowAndItsClear)
+{
+  rc::StaleCV cv;
+  cv.detection(1); cv.detection(2);
+  cv.decision(2.2, true); cv.decision(2.4, true);  // refreshes of a parked target
+  cv.decision(2.55, false);  // the clear
+  cv.decision(2.7, false); cv.decision(2.725, false);
+  EXPECT_EQ(cv.score(4).status, "PASS");
 }
 TEST(RoomCheck, LoggedDropReports)
 {

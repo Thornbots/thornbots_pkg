@@ -35,6 +35,8 @@ def test_empty_detector_frames_then_stop(message_type, topic):
     detector = node.create_publisher(message_type, topic, qos_profile_sensor_data)
     states = node.create_publisher(TargetState, '/cv/target_state', qos_profile_sensor_data)
     looks = node.create_publisher(CVTarget, '/cv/target', qos_profile_sensor_data)
+    tracked = node.create_publisher(
+        TargetState, '/cv/tracker/target_state', qos_profile_sensor_data)
     executable = Path(get_package_prefix('thornbots_pkg')) / 'lib/thornbots_pkg/room_check'
     with tempfile.TemporaryDirectory() as evidence:
         command = [str(executable), '--ros-args']
@@ -48,15 +50,24 @@ def test_empty_detector_frames_then_stop(message_type, topic):
                 assert time.monotonic() < deadline and process.poll() is None
                 time.sleep(.02)
             started = tick = time.monotonic()
+            frames, cleared = 0, False
             while process.poll() is None:
                 assert time.monotonic() < started + 20
                 stamp = node.get_clock().now().to_msg()
                 if time.monotonic() - started < 3.5:
-                    frame, state = message_type(), TargetState()
-                    frame.header.stamp = state.header.stamp = stamp
+                    frame, state = message_type(), TargetState(valid=True)
+                    frame.header.stamp = state.header.stamp = state.input_stamp = stamp
                     detector.publish(frame)
-                    states.publish(state)
-                else:
+                    tracked.publish(state)
+                    if frames % 12 == 0:  # a parked target: the manager only refreshes at 5 Hz
+                        states.publish(state)
+                    frames += 1
+                elif time.monotonic() - started >= 4.2:
+                    if not cleared:  # late, so a clear counted as active fails
+                        clear = TargetState(clear=True)
+                        clear.header.stamp = stamp
+                        states.publish(clear)
+                        cleared = True
                     look = CVTarget()
                     look.header.stamp = stamp
                     looks.publish(look)
@@ -74,5 +85,7 @@ def test_empty_detector_frames_then_stop(message_type, topic):
     # The producer stopped partway, so cadence fails on the silence, with frames counted.
     assert fps.startswith('FAIL') and 'Hz; max gap' in fps, output
     assert float(fps.split(': ', 1)[1].split()[0]) > 20, output
+    latency = next(line for line in lines if 'capture->state latency' in line)
+    assert latency.startswith('PASS'), output
     stale = next(line for line in lines if 'stale CV' in line)
     assert stale.startswith('INFO') and 'PASS (diagnostic only)' in stale, output

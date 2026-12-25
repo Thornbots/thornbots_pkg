@@ -1219,12 +1219,13 @@ is read from either decoder: `yolo_topic`, default `/detections_output`
 `/cv/armor_keypoints` (`dji_serial_bridge/ArmorKeypointsArray`, YOLO26). Empty
 arrays count as frames. Both delivering fails the block instead of adding their
 rates. Raw image subscription
-adds transport/observer load, especially on UDP. Camera-to-TargetState latency
-is a named **proxy**: state receipt minus the capture stamp of the nearest tracker
-measurement receipt within 3 ms, allowing either arrival order. There is no shared
-capture ID. At least 10 pairs and 80% state coverage are required, with p95 <=200 ms
-(`latency_s`). State header age is never called capture latency. Empty/no target
-or inadequate pairing fails this optional block instead of inventing a latency.
+adds transport/observer load, especially on UDP. Capture-to-state latency is the
+receipt of each valid `/cv/tracker/target_state` minus its `input_stamp` (the
+frame's capture stamp); managed `/cv/target_state` sends include timer refreshes,
+so they are not used. At least 10 samples and 80% of valid states carrying a
+stamp are required, with p95 <=200 ms (`latency_s`). State header age is never
+called capture latency. Empty/no target fails this optional block instead of
+inventing a latency.
 
 Optional stale-CV diagnostic, in a separate run (not an acceptance requirement):
 
@@ -1234,9 +1235,11 @@ ros2 run thornbots_pkg room_check --ros-args -p stale_cv:=true -p duration_s:=30
 
 First show a tracked panel and let tracked states arrive. During collection,
 **you** stop the YOLO launch in its terminal; keep tracker, aiming and relay running.
-The command never kills any process. It counts `/cv/target_state` messages as
-active decisions and checks that none arrive more than 200 ms after the last
-YOLO receipt, with at least one second of continued observation of `/cv/target`
+The command never kills any process. It counts non-clear `/cv/target_state`
+messages as active decisions and checks that none arrive later than
+`confidence_decay_tau_s * ln(1 / clear_confidence) + 0.05 s` (600 ms at the
+defaults 0.60 and 0.40; pass the same values if the manager's differ) after the
+last YOLO receipt, with at least one second of continued observation of `/cv/target`
 idle looks as proof the aiming node still runs. No state before the stop, no
 producer stop or no subsequent idle looks reports NOT EXERCISED. The line is INFO with PASS/FAIL in its detail
 and never changes the run's verdict or exit code. This diagnostic uses observer receipt time,

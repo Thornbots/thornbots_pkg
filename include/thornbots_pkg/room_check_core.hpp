@@ -174,13 +174,14 @@ struct StaleCV
 {
   size_t detections = 0, active_before = 0, decisions_after = 0, violations = 0;
   double last_detection = -1, max_delay = 0;
+  double limit = 0.6;  // how long the manager may keep a target after the last detection
   void detection(double wall) {++detections; last_detection = wall;}
   void decision(double wall, bool active)
   {
     if (last_detection < 0) {return;}
     const double delay = wall - last_detection;
-    if (delay <= 0.2 && active) {++active_before;}
-    if (delay > 0.2) {
+    if (delay <= limit && active) {++active_before;}
+    if (delay > limit) {
       ++decisions_after;
       if (active) {++violations; max_delay = std::max(max_delay, delay);}
     }
@@ -189,7 +190,7 @@ struct StaleCV
   {
     const bool exercised = detections >= 2 && active_before && end - last_detection >= 1.0 &&
       decisions_after >= 2;
-    return verdict("stale CV <=200ms", exercised && !violations,
+    return verdict("stale CV <=" + number(limit * 1000, 0) + "ms", exercised && !violations,
       "post-cutoff active=" + std::to_string(violations) + "; last active delay=" +
       number(max_delay) + " s" + (exercised ? "" : "; NOT EXERCISED (need target, then stop YOLO)"));
   }
@@ -211,10 +212,10 @@ inline Result latency_score(std::vector<double> samples, size_t states,
   std::sort(samples.begin(), samples.end());
   const size_t n = samples.size();
   const double p95 = n ? samples[static_cast<size_t>(0.95 * (n - 1))] : 0;
-  return verdict("capture->state proxy", n >= 10 && n >= 0.8 * states &&
+  return verdict("capture->state latency", n >= 10 && n >= 0.8 * states &&
     samples.front() >= -future_limit && p95 <= latency_limit,
     "p95 " + number(p95) + " s; paired " + std::to_string(n) + "/" + std::to_string(states) +
-    " (nearest measurement receipt <=3ms; not exact association)");
+    " (tracker output receipt minus its input_stamp)");
 }
 inline bool drop_report(const std::string & text)
 {
