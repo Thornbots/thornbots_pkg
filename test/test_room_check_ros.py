@@ -17,6 +17,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+import uuid
 
 from ament_index_python.packages import get_package_prefix
 from dji_serial_bridge.msg import ArmorKeypointsArray, CVTarget, TargetState
@@ -32,17 +33,23 @@ from vision_msgs.msg import Detection2DArray
 def test_empty_detector_frames_then_stop(message_type, topic):
     rclpy.init()
     node = rclpy.create_node('room_check_ros_test')
-    detector = node.create_publisher(message_type, topic, qos_profile_sensor_data)
-    states = node.create_publisher(TargetState, '/cv/target_state', qos_profile_sensor_data)
-    looks = node.create_publisher(CVTarget, '/cv/target', qos_profile_sensor_data)
+    # Other packages' tests publish these topics on the same domain under colcon test.
+    private = f'/room_check_test_{uuid.uuid4().hex}'
+    detector = node.create_publisher(message_type, private + topic, qos_profile_sensor_data)
+    states = node.create_publisher(
+        TargetState, private + '/cv/target_state', qos_profile_sensor_data)
+    looks = node.create_publisher(CVTarget, private + '/cv/target', qos_profile_sensor_data)
     tracked = node.create_publisher(
-        TargetState, '/cv/tracker/target_state', qos_profile_sensor_data)
+        TargetState, private + '/cv/tracker/target_state', qos_profile_sensor_data)
     executable = Path(get_package_prefix('thornbots_pkg')) / 'lib/thornbots_pkg/room_check'
     with tempfile.TemporaryDirectory() as evidence:
         command = [str(executable), '--ros-args']
         for param in ('camera:=true', 'stale_cv:=true', 'warmup_s:=1.0',
                       'duration_s:=5.0', f'output_dir:={evidence}'):
             command += ['-p', param]
+        for name in ('/detections_output', '/cv/armor_keypoints', '/cv/target_state',
+                     '/cv/target', '/cv/tracker/target_state'):
+            command += ['-r', f'{name}:={private}{name}']
         process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
         try:
             deadline = time.monotonic() + 10
