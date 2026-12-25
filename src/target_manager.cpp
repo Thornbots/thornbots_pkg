@@ -95,8 +95,10 @@ TargetManagerNode::TargetManagerNode(const rclcpp::NodeOptions & options)
 void TargetManagerNode::consume(Message::ConstSharedPtr msg)
 {
   ManagedModel m;
+  // Rounds like rclcpp::Time::seconds(), so a stamp equal to the decision time compares equal.
   auto seconds = [](const builtin_interfaces::msg::Time & t) {
-      return static_cast<double>(t.sec) + static_cast<double>(t.nanosec) * 1e-9;
+      return rclcpp::Duration::from_nanoseconds(
+        static_cast<int64_t>(t.sec) * 1000000000LL + t.nanosec).seconds();
     };
   auto vector = [](const auto & p) {return Eigen::Vector3d(p.x, p.y, p.z);};
   m.state_s = seconds(msg->header.stamp);
