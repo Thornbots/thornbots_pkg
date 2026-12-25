@@ -190,3 +190,18 @@ def test_pinned_profiles_have_peers_only_when_remote():
     for name in ('fastdds_udp_only_local.xml', 'fastdds_local.xml'):
         local = (config / name).read_text()
         assert set(re.findall(r'<address>([^<]+)</address>', local)) == {'127.0.0.1'}
+
+
+@pytest.mark.parametrize('team', ['', 'red', 'blue'])
+def test_practice_team_reaches_the_idle_look(team):
+    from launch_ros.utilities import evaluate_parameters
+
+    context = LaunchContext()
+    context.launch_configurations['seed_explicit_team'] = team
+    description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    for entity in description.entities:
+        if isinstance(entity, DeclareLaunchArgument):
+            entity.visit(context)
+    look, = [n for n in _nodes(description.entities) if n.node_executable == 'point_to_cv_target']
+    parameters, = evaluate_parameters(context, look._Node__parameters)
+    assert parameters['explicit_team'] == team
