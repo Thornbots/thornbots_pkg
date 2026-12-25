@@ -123,6 +123,25 @@ def test_planner_arguments_moved_to_the_mcb_are_not_declared():
     assert {'cv_target_publish_rate_hz', 'idle_direction', 'target_state_topic'} <= declared
 
 
+@pytest.mark.parametrize('weight,bonus', [('2', '0'), ('1.0', '0.5'), ('-1', '1e-1')])
+def test_selector_weights_reach_the_node_as_floats(weight, bonus):
+    from launch_ros.utilities import evaluate_parameters
+
+    context = LaunchContext()
+    context.launch_configurations.update(
+        {'center_weight': weight, 'priority_class_bonus': bonus})
+    description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    for entity in description.entities:
+        if isinstance(entity, DeclareLaunchArgument):
+            entity.visit(context)
+    selector, = [n for n in _nodes(description.entities) if n.node_executable == 'target_selector']
+    parameters, = evaluate_parameters(context, selector._Node__parameters)
+    # target_selector declares doubles, and rclcpp aborts it on an integer override.
+    for name, expected in (('center_weight', weight), ('priority_class_bonus', bonus)):
+        assert isinstance(parameters[name], float), name
+        assert parameters[name] == float(expected)
+
+
 def test_lidar_driver_respawns_after_a_failed_start(monkeypatch):
     import launch_ros.actions
 
