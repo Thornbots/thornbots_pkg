@@ -252,7 +252,8 @@ or false. A shell inspecting the stack must use the same setting as the stack.
 `lidar_serial_port` and `lidar_baudrate` (`/dev/ttyUSB0`, `115200`) configure
 the RPLIDAR A2M8 on hardware. `lidar_inverted` (default `false` for the upright
 mount) sets the driver's `inverted`, which negates scan angles when enabled so
-the `lidar` frame stays z-up for rf2o, AMCL and slam_toolbox. The driver uses
+the `lidar` frame stays z-up for rf2o, AMCL and slam_toolbox. If the driver
+exits because scanning will not start, the launch restarts it every 2 s. The driver uses
 `angle_compensate: true` to
 keep a fixed angular grid (720 bins on the measured A2M8), required by
 rf2o and slam_toolbox. Uncompensated scans vary in beam count.
