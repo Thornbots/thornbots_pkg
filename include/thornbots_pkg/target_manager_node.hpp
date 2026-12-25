@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 
 #include "dji_serial_bridge/msg/target_state.hpp"
@@ -51,6 +52,7 @@ private:
   void finish_tick(const rclcpp::Time & at);  // advance the grid; ack it in lockstep
   void flush_acks();
   std::unique_ptr<TargetManager> manager_;
+  std::string odom_frame_;
   Message::ConstSharedPtr candidate_;
   rclcpp::Publisher<Message>::SharedPtr pub_;
   rclcpp::Publisher<std_msgs::msg::Header>::SharedPtr ack_pub_, none_pub_, tick_ack_pub_;

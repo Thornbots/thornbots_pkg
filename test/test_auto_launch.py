@@ -80,6 +80,35 @@ def test_unknown_real_hardware_spelling_is_rejected():
         _resolve_real_hardware('yes')
 
 
+def _parameters(context, node):
+    from launch_ros.utilities import evaluate_parameters
+
+    merged = {}
+    for entry in evaluate_parameters(context, node._Node__parameters):
+        if isinstance(entry, dict):
+            merged.update(entry)
+    return merged
+
+
+def test_overridden_target_names_reach_every_consumer():
+    context = LaunchContext()
+    context.launch_configurations.update(
+        {'target_state_topic': '/test/target_state', 'aim_frame': 'test_odom'})
+    description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    for entity in description.entities:
+        if isinstance(entity, DeclareLaunchArgument):
+            entity.visit(context)
+    nodes = {n.node_executable: n for n in _nodes(description.entities)}
+    manager = _parameters(context, nodes['target_manager'])
+    relay = _parameters(context, nodes['mcb_relay'])
+    idle = _parameters(context, nodes['point_to_cv_target'])
+    assert manager['output_topic'] == '/test/target_state'
+    assert relay['target_state_input_topic'] == '/test/target_state'
+    assert idle['target_state_topic'] == '/test/target_state'
+    assert manager['odom_frame'] == idle['odom_frame'] == 'test_odom'
+    assert _parameters(context, nodes['target_tracker'])['odom_frame'] == 'test_odom'
+
+
 REMOVED_ARGUMENTS = {
     'lead_enabled', 'firmware_latency_s', 'chase_settle_s', 'chase_margin_s',
     'v_muzzle', 'fire_lock_s', 'gimbal_lag_s',

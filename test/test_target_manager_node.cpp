@@ -341,6 +341,20 @@ TEST_F(ManagerNodeTest, WrongFrameFailsClosedAndClearAcknowledgesInput)
   EXPECT_EQ(node.acks.back().frame_id, bad->header.frame_id);
 }
 
+TEST_F(ManagerNodeTest, ConfiguredAimFrameAssignsAndClearsInThatFrame)
+{
+  rclcpp::NodeOptions options;
+  options.append_parameter_override("odom_frame", "test_odom");
+  Probe node(options); auto m = model(); m->header.frame_id = "test_odom";
+  node.consume(m);
+  ASSERT_EQ(node.sent.size(), 1u);
+  EXPECT_TRUE(node.sent[0].valid);
+  node.time_ns = 1520000000; node.tick();
+  ASSERT_EQ(node.sent.size(), 2u);
+  EXPECT_TRUE(node.sent[1].clear);
+  EXPECT_EQ(node.sent[1].header.frame_id, "test_odom");
+}
+
 TEST_F(ManagerNodeTest, ConfidentSameIdentityResetReleasesPlannerBeforeReassigning)
 {
   Probe node; node.consume(model()); auto reset = model(); reset->reset = true;

@@ -33,6 +33,7 @@ TargetManagerNode::TargetManagerNode(const rclcpp::NodeOptions & options)
     declare_parameter("drift_horizon_s", 0.200),
     declare_parameter("refresh_period_s", 0.200)};
   manager_ = std::make_unique<TargetManager>(params);
+  odom_frame_ = declare_parameter("odom_frame", std::string("odom"));
   const auto input = declare_parameter("input_topic", std::string("/cv/tracker/target_state"));
   const auto output = declare_parameter("output_topic", std::string("/cv/target_state"));
   const auto ack = declare_parameter("state_ack_topic", std::string(""));
@@ -117,7 +118,7 @@ void TargetManagerNode::consume(Message::ConstSharedPtr msg)
   std::copy(msg->variance.begin(), msg->variance.end(), m.variance.begin());
   m.selected = msg->selected_track;
   m.reset = msg->reset;
-  m.usable = msg->valid && !msg->clear && msg->header.frame_id == "odom" &&
+  m.usable = msg->valid && !msg->clear && msg->header.frame_id == odom_frame_ &&
     msg->header.stamp.sec >= 0 && msg->header.stamp.nanosec < 1000000000U &&
     msg->detection_stamp.sec >= 0 && msg->detection_stamp.nanosec < 1000000000U;
   // Not before the input's own time: this node's clock can trail the publisher's.
@@ -203,7 +204,7 @@ void TargetManagerNode::emit(TargetEvent event, const rclcpp::Time & at)
   Message out;
   if (event == TargetEvent::Clear) {
     out.header.stamp = at;
-    out.header.frame_id = "odom";
+    out.header.frame_id = odom_frame_;
     out.robot_track_id = manager_->released_track();
     out.clear = true;
     out.selected_track = false;

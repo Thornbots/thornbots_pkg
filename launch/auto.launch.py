@@ -374,6 +374,7 @@ def generate_launch_description():
                          LaunchConfiguration('blue_start_y'), value_type=float),
                      'absolute_pose': ParameterValue(
                          PythonExpression(absolute_navigation), value_type=bool),
+                     'target_state_input_topic': LaunchConfiguration('target_state_topic'),
                      'localization_odom_topic': relay_input,
                      'navigation_frame': navigation_frame}],
         output='screen',
@@ -505,6 +506,7 @@ def generate_launch_description():
             'deterministic_epoch_zero': ParameterValue(
                 LaunchConfiguration('deterministic_epoch_zero'), value_type=bool),
             'output_topic': LaunchConfiguration('target_state_topic'),
+            'odom_frame': LaunchConfiguration('aim_frame'),
             'confidence_decay_tau_s': ParameterValue(
                 LaunchConfiguration('confidence_decay_tau_s'), value_type=float),
         }],
