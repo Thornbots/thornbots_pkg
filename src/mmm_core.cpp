@@ -215,6 +215,18 @@ void Workflow::setup_result(bool mapping_mode, bool success)
   recovering_ready_ = false;
 }
 
+void Workflow::save_requested(SaveDecision decision)
+{
+  // A 2 that is pending or timed out may still have reached the MCB.
+  if (decision == SaveDecision::Incomplete && (protocol_.completed_even() == 2 ||
+    protocol_.pending() == 2 || protocol_.failed() == 2))
+  {
+    recovering_ready_ = true;
+    // A 4 already in flight serves as the recovery exchange.
+    if (protocol_.pending() != 4) {announced_.reset();}
+  }
+}
+
 void Workflow::save_result(bool ready_save, bool success)
 {
   if (ready_save && !success) {

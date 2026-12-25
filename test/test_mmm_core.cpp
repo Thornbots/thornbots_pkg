@@ -531,6 +531,73 @@ TEST(MmmSave, ParkedGuardLatchesFailureUntilNextSave)
   EXPECT_FALSE(guard.accept(false));
 }
 
+TEST_F(ProtocolTest, IncompleteSaveFromReadyForcesFourBeforeReadyAgain)
+{
+  mmm::Workflow workflow(protocol);
+  workflow.setup_result(true, true);
+  workflow.tick(true, 0);
+  protocol.receive(2, 0.1);
+  workflow.tick(false, 1.0);  // drive away
+  protocol.receive(4, 1.1);
+  workflow.tick(true, 5.2);  // and return
+  protocol.receive(2, 5.3);
+  workflow.tick(false, 5.5);  // the gate drops while 4 is in its reuse cooldown
+  ASSERT_FALSE(protocol.pending());
+  // The MCB pressed save from Ready and is now in Done.
+  const auto decision = mmm::decide_save(true, false, false, protocol.completed_even());
+  ASSERT_EQ(decision, mmm::SaveDecision::Incomplete);
+  workflow.save_requested(decision);
+  workflow.save_result(false, true);
+  workflow.tick(true, 8.5);  // parked again when the save ends
+  ASSERT_EQ(protocol.pending(), 4);
+  protocol.receive(4, 8.6);
+  workflow.tick(true, 10.4);
+  EXPECT_EQ(protocol.pending(), 2);
+}
+
+TEST_F(ProtocolTest, IncompleteSaveWithAnUnacknowledgedReadyForcesFour)
+{
+  for (bool timed_out : {false, true}) {
+    mmm::Workflow workflow(protocol);
+    workflow.start_session();
+    workflow.setup_result(true, true);
+    const double start = timed_out ? 100 : 0;
+    workflow.tick(true, start);  // the MCB gets this 2; its echo is lost
+    ASSERT_EQ(protocol.pending(), 2);
+    if (timed_out) {timeout(start); workflow.tick(true, start + 5.1);}
+    workflow.save_requested(mmm::SaveDecision::Incomplete);
+    protocol.receive(2, start + 5.2);  // a late echo of a still pending 2
+    workflow.tick(true, start + 10.5);
+    EXPECT_EQ(protocol.pending(), 4) << "timed_out=" << timed_out;
+  }
+}
+
+TEST_F(ProtocolTest, IncompleteSaveUsesAFourAlreadyInFlight)
+{
+  mmm::Workflow workflow(protocol);
+  workflow.setup_result(true, true);
+  workflow.tick(true, 0);
+  protocol.receive(2, 0.1);
+  workflow.tick(false, 1.0);
+  ASSERT_EQ(protocol.pending(), 4);
+  workflow.save_requested(mmm::SaveDecision::Incomplete);
+  protocol.receive(4, 1.1);
+  workflow.tick(true, 5.2);
+  EXPECT_EQ(protocol.pending(), 2);
+  EXPECT_EQ(count("send", 4), 2);  // the request and its final leg
+}
+
+TEST_F(ProtocolTest, IncompleteSaveFromMappingSendsNothing)
+{
+  mmm::Workflow workflow(protocol);
+  workflow.setup_result(true, true);
+  workflow.tick(false, 0);
+  protocol.receive(4, 0.1);
+  workflow.save_requested(mmm::SaveDecision::Incomplete);
+  workflow.tick(false, 10);
+  EXPECT_FALSE(protocol.pending());
+}
+
 TEST_F(ProtocolTest, IncompleteFailureAndSuccessfulReadyDoNotForceRecovery)
 {
   mmm::Workflow workflow(protocol);
