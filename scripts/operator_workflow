@@ -96,6 +96,16 @@ def team_start(team, starts=None):
     return tuple(float(starts[f"{team}_start_{axis}"]) for axis in ("x", "y"))
 
 
+def room_launch_args(launch_args, x, y):
+    """AMCL seeds at the referee team's start, so put both starts on the room root."""
+    extra = [a for a in launch_args if a.split(":=")[0] not in START_ARGUMENTS]
+    extra += [f"{name}:={x if name.endswith('_x') else y}" for name in START_ARGUMENTS]
+    # The idle zone look is the enemy start, which is now the robot's own spot.
+    if not any(a.startswith("idle_direction:=") for a in extra):
+        extra.append("idle_direction:=hold")
+    return extra
+
+
 def angle(value):
     """Wrap radians to [-pi, pi]."""
     return math.atan2(math.sin(value), math.cos(value))
@@ -1299,7 +1309,9 @@ def main():
                     raise ValueError("room bundles always use raw wheel passthrough; drop --rf2o")
                 args.room = room_mode
                 x, y, yaw = manifest["initial_root"]
-                if not room_mode:
+                if room_mode:
+                    extra = room_launch_args(args.launch_args, x, y)
+                else:
                     x, y, yaw = field_start(args, extra)
                 launch += [
                     "localization_mode:=amcl",

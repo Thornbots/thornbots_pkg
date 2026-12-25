@@ -333,6 +333,8 @@ def test_room_has_no_field_inputs_and_keeps_boot_coordinates(tmp_path):
                 'seed_from_raw_odom:=true',
                 'amcl_initial_x:=-3.53',
                 'amcl_initial_yaw:=0.0',
+                'red_start_x:=-3.53',
+                'blue_start_x:=3.53',
             ],
         ),
         (
@@ -368,16 +370,21 @@ def test_room_localize_no_odometry_seed_and_rejects_rf2o_override(monkeypatch):
 
     captured = []
     monkeypatch.setattr(
-        workflow, 'check', lambda _: {'frame_mode': 'room', 'initial_root': [2, 2, 0]}
+        workflow, 'check', lambda _: {'frame_mode': 'room', 'initial_root': [0.1, -0.2, 0]}
     )
     monkeypatch.setattr(workflow, 'ensure_stack_stopped', lambda: None)
     monkeypatch.setattr(workflow, 'run_stack', lambda args, session, cmd: captured.extend(cmd))
     monkeypatch.setattr(
-        sys, 'argv', ['operator_workflow', 'localize', 'BUNDLE', 'real_hardware:=false']
+        sys, 'argv',
+        ['operator_workflow', 'localize', 'BUNDLE', 'real_hardware:=false', 'red_start_x:=4']
     )
     workflow.main()
     assert 'use_rf2o:=false' in captured
-    assert 'amcl_initial_x:=2' in captured
+    # seeded_ekf seeds AMCL from the referee team's start: the last value of each wins.
+    resolved = dict(a.split(':=', 1) for a in captured if ':=' in a)
+    for team in ('red', 'blue'):
+        assert workflow.team_start(team, resolved) == (0.1, -0.2)
+    assert resolved['idle_direction'] == 'hold'
     captured.clear()
     monkeypatch.setattr(
         sys,

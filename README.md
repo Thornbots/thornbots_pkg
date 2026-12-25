@@ -1065,7 +1065,9 @@ assignment and a subsequent fresh `/odom` at that team's start. Explicit
 against the explicit team's start after restart. `--raw-odom` is retained as an
 explicit alias for the wheel default. Room rehearsal uses `mapping "$SESSION" --room`,
 then the same boot/save steps, `prepare-room "$SESSION"`, and `localize
-"$SESSION"`. Room mode keeps boot coordinates and raw passthrough. It makes no
+"$SESSION"`. Room `localize` sets both team starts to the bundle's boot root,
+so AMCL and the relay start there, and defaults `idle_direction:=hold`.
+Room mode keeps boot coordinates and raw passthrough. It makes no
 field registration claim. Map the whole field with the
 [broad-field coverage](../sentry_localization/README.md#broad-field-coverage) procedure; a central loop alone
 leaves much of the field unseen.
