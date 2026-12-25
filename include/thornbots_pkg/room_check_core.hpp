@@ -194,6 +194,17 @@ struct StaleCV
       number(max_delay) + " s" + (exercised ? "" : "; NOT EXERCISED (need target, then stop YOLO)"));
   }
 };
+// One decoder runs at a time; two delivering is a fault, never a combined rate.
+inline Result detector_cadence(const Stream & boxes, const Stream & keypoints,
+  double start, double end, double expected)
+{
+  const std::string name = "YOLO delivered fps";
+  if (boxes.count && keypoints.count) {
+    return {name, "FAIL", "both decoders delivered: Detection2DArray=" +
+      std::to_string(boxes.count) + " ArmorKeypointsArray=" + std::to_string(keypoints.count)};
+  }
+  return (keypoints.count ? keypoints : boxes).cadence(name, start, end, expected, 0.2, 0.2);
+}
 inline Result latency_score(std::vector<double> samples, size_t states,
   double future_limit, double latency_limit)
 {

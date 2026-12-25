@@ -116,3 +116,17 @@ TEST(RoomCheck, LatencyRequiresCoverageAndMeetsBudget)
   EXPECT_EQ(rc::latency_score(std::vector<double>(20, -0.1), 20, 0.05, 0.2).status, "FAIL");
   EXPECT_EQ(rc::latency_score(std::vector<double>(20, 0.08), 40, 0.05, 0.2).status, "FAIL");
 }
+
+TEST(RoomCheck, DetectorCadenceNeverAddsTheTwoDecoders)
+{
+  rc::Stream none, live;
+  for (int i = 0; i < 600; ++i) {
+    const double t = 100 + i / 60.0;
+    live.add(t, t, t - 0.01, 0.5, 0.05);
+  }
+  EXPECT_EQ(rc::detector_cadence(live, none, 100, 110, 60).status, "PASS");
+  EXPECT_EQ(rc::detector_cadence(none, live, 100, 110, 60).status, "PASS");
+  EXPECT_EQ(rc::detector_cadence(live, live, 100, 110, 60).status, "FAIL");
+  EXPECT_EQ(rc::detector_cadence(none, none, 100, 110, 60).status, "FAIL");
+  EXPECT_EQ(rc::detector_cadence(none, live, 100, 120, 60).status, "FAIL");  // stopped
+}
