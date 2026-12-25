@@ -278,10 +278,10 @@ void PointToCvTarget::on_ref_sys(const dji_serial_bridge::msg::RefSysStatus & ms
   }
 }
 
-Vector3d PointToCvTarget::idle_point_now(const rclcpp::Time & now)
+std::optional<Vector3d> PointToCvTarget::idle_point_now(const rclcpp::Time & now)
 {
   const auto gun = gun_pose();
-  if (!gun) {return last_sent_point_.value_or(Vector3d::Zero());}
+  if (!gun) {return last_sent_point_;}
   Vector3d zone = gun->first + Vector3d(3.0 * std::cos(gun->second),
     3.0 * std::sin(gun->second), 0.0);
   try {
@@ -299,8 +299,8 @@ Vector3d PointToCvTarget::idle_point_now(const rclcpp::Time & now)
   const auto source = idle_.source(seconds(now), 0.0, idle_direction_ == "hold");
   if (source == IdleLook::Source::Hit || source == IdleLook::Source::Hold) {
     idle_.reset();
-    return {gun->first.x() + 3.0 * std::cos(gun->second),
-      gun->first.y() + 3.0 * std::sin(gun->second), idle_height_m_};
+    return Vector3d(gun->first.x() + 3.0 * std::cos(gun->second),
+      gun->first.y() + 3.0 * std::sin(gun->second), idle_height_m_);
   }
   Vector3d desired = source == IdleLook::Source::LastEnemy ? idle_.last_enemy() : zone;
   if (source != IdleLook::Source::LastEnemy || !std::isfinite(desired.z()) || desired.z() <= 0.0) {
@@ -340,16 +340,15 @@ void PointToCvTarget::on_publish_tick()
     const auto & p = s.center;
     idle_.target_seen(
       seconds(now), Vector3d(p.x, p.y, p.z));
-  } else {
-    const Vector3d point = idle_point_now(now);
+  } else if (const auto point = idle_point_now(now)) {
     CVTarget out;
     out.header.stamp = now;
     out.header.frame_id = odom_frame_;
-    out.x = static_cast<float>(point.x());
-    out.y = static_cast<float>(point.y());
-    out.z = static_cast<float>(point.z());
+    out.x = static_cast<float>(point->x());
+    out.y = static_cast<float>(point->y());
+    out.z = static_cast<float>(point->z());
     out.turn_to_hit = true;
-    last_sent_point_ = point;
+    last_sent_point_ = *point;
     out_frame = out.header.frame_id;
     send_target_(out);
   }
