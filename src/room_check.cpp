@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "diagnostic_msgs/msg/diagnostic_array.hpp"
+#include "dji_serial_bridge/msg/armor_keypoints_array.hpp"
 #include "dji_serial_bridge/msg/cv_target.hpp"
 #include "dji_serial_bridge/msg/ref_sys_status.hpp"
 #include "dji_serial_bridge/msg/robot_pose.hpp"
@@ -162,6 +163,9 @@ public:
     if (camera_ || stale_cv_) {
       const auto yolo_topic = declare_parameter("yolo_topic", std::string("/detections_output"));
       subscribe<vision_msgs::msg::Detection2DArray>(yolo_topic, "YOLO",
+        [this](const auto &) {stale_.detection(wall_now());});
+      subscribe<dji_serial_bridge::msg::ArmorKeypointsArray>(
+        declare_parameter("keypoints_topic", std::string("/cv/armor_keypoints")), "YOLO26",
         [this](const auto &) {stale_.detection(wall_now());});
       // Tracked states are the active decisions; idle looks show the aiming node still runs.
       subscribe<dji_serial_bridge::msg::TargetState>("/cv/target_state", "CV states",
@@ -401,7 +405,7 @@ private:
   void camera_results(std::vector<rc::Result> & results)
   {
     results.push_back(streams_["camera"].cadence("camera delivered fps", start_, end_, camera_hz_, 0.2, 0.2));
-    results.push_back(streams_["YOLO"].cadence("YOLO delivered fps", start_, end_, yolo_hz_, 0.2, 0.2));
+    results.push_back(rc::detector_cadence(streams_["YOLO"], streams_["YOLO26"], start_, end_, yolo_hz_));
     results.push_back(rc::latency_score(latencies_, streams_["TargetState"].count,
       future_limit_, latency_limit_));
   }

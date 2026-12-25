@@ -1209,8 +1209,12 @@ ros2 run thornbots_pkg room_check --ros-args -p camera:=true
 
 It measures **delivered** raw camera and YOLO fps (60 Hz ±20% by default;
 `camera_hz`/`yolo_hz` change expectations), not publisher-side sensor loss.
-`camera_topic` defaults to `/color/image_raw` (`sensor_msgs/Image`), `yolo_topic`
-to `/detections_output` (`vision_msgs/Detection2DArray`). Raw image subscription
+`camera_topic` defaults to `/color/image_raw` (`sensor_msgs/Image`). The detector
+is read from either decoder: `yolo_topic`, default `/detections_output`
+(`vision_msgs/Detection2DArray`, YOLOv8), or `keypoints_topic`, default
+`/cv/armor_keypoints` (`dji_serial_bridge/ArmorKeypointsArray`, YOLO26). Empty
+arrays count as frames. Both delivering fails the block instead of adding their
+rates. Raw image subscription
 adds transport/observer load, especially on UDP. Camera-to-TargetState latency
 is a named **proxy**: state receipt minus the capture stamp of the nearest tracker
 measurement receipt within 3 ms, allowing either arrival order. There is no shared
