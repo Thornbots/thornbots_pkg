@@ -25,8 +25,9 @@ RESPAWNED = {
     'thornbots_pkg/pose_translator', 'thornbots_pkg/odom_tf_broadcaster',
     'thornbots_pkg/lidar_self_filter', 'thornbots_pkg/match_wifi_guard',
     'robot_state_publisher/robot_state_publisher', 'sllidar_ros2/sllidar_node',
+    'thornbots_nav/waypoint_nav',
 }
-LEFT_DEAD = {'thornbots_nav/waypoint_nav', 'thornbots_pkg/mmm'}
+LEFT_DEAD = {'thornbots_pkg/mmm'}
 
 
 class Stack:
@@ -121,6 +122,15 @@ def test_killed_nodes_restart_without_ending_the_launch(start):
     stack.process.wait(timeout=15)
     assert {len(stack.starts(name)) for name in RESPAWNED} == {2}
     assert 'SIGTERM' not in stack.log.read_text()  # every node ended on the first signal
+
+
+def test_the_square_route_is_left_dead(start):
+    stack = start('nav_route:=square')
+    stack.wait(['thornbots_nav/waypoint_nav'], 1)
+    os.kill(stack.starts('thornbots_nav/waypoint_nav')[0], signal.SIGKILL)
+    time.sleep(3)
+    assert stack.process.poll() is None
+    assert len(stack.starts('thornbots_nav/waypoint_nav')) == 1
 
 
 def test_restarts_are_capped_except_for_the_lidar_driver(monkeypatch):

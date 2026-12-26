@@ -69,7 +69,8 @@ On hardware, `auto.launch.py` handles a node that exits, for any reason, by itse
 | --- | --- | --- |
 | `dji_serial_bridge`, `mcb_relay`, `pose_translator`, `odom_tf_broadcaster`, `robot_state_publisher`, `lidar_self_filter`, `target_selector`, `target_tracker`, `target_manager`, `point_to_cv_target`, `match_wifi_guard` | restarted after 2 s, at most 100 times per launch, then left dead | Each rebuilds its state from live input. A permanent fault costs one process start every 2 s for a few minutes and leaves the other nodes alone. The cap bounds the shared memory that killed nodes leave behind (about 0.5 MB each) |
 | `sllidar_node` | restarted after 2 s, without limit | It exits on purpose while scanning will not start, for example with the lidar unplugged |
-| `waypoint_nav` | left dead | It restarts at waypoint 0, so mid-route it would send the robot straight at a wall. The MCB holds the last goal |
+| `waypoint_nav`, `nav_route:=pipes` | restarted after 2 s, at most 100 times | It [joins the route](../nav_pkg/README.md#restarting-mid-game) where the robot is. Off the route it sends no goal and logs `NO NAV_GOAL`; the MCB holds the last goal |
+| `waypoint_nav`, `nav_route:=square` | left dead | A new process would start a new square at the robot's current position |
 | `mmm` | left dead | A new process would acknowledge a save for a session it no longer has. Restart the stack and map again |
 
 None of these ends the launch: a stack restart also drops detection and
