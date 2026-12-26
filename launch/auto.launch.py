@@ -391,8 +391,8 @@ def generate_launch_description():
     )
 
     # Arrival follows the nominal held firmware position from the relay.
-    # Not respawned: a new process heads for waypoint 0 from wherever the robot is,
-    # through walls. The MCB holds the last goal instead.
+    # A new process joins the pipes route where the robot is, or sends no goal off it. The
+    # square starts at its first pose, so a new one would be somewhere else: not respawned.
     waypoint_nav_node = Node(
         package='thornbots_nav',
         executable='waypoint_nav',
@@ -408,6 +408,9 @@ def generate_launch_description():
              'odom_topic': '/mcb/navigation_odom',
              'route': LaunchConfiguration('nav_route')}],
         additional_env=shm_env,
+        **{**respawn, 'respawn': PythonExpression([
+            "'", real_hardware, "'.lower() == 'true' and '",
+            LaunchConfiguration('nav_route'), "' == 'pipes'"])},
     )
 
     # Publishes odom-frame idle-look CVTargets on /cv/target while no target
