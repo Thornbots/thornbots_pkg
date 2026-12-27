@@ -289,6 +289,9 @@ def generate_launch_description():
     pose_latency_s_arg = DeclareLaunchArgument(
         'pose_latency_s', default_value='0.01',
         description='Tracker capture-time pose transport calibration, seconds')
+    camera_latency_s_arg = DeclareLaunchArgument(
+        'camera_latency_s', default_value='0.0',
+        description='How late the camera stamps a frame after capturing it, seconds')
     tf_max_wait_s_arg = DeclareLaunchArgument(
         'tf_max_wait_s', default_value='0.25',
         description='target_tracker: how long a detection waits for the '
@@ -514,6 +517,8 @@ def generate_launch_description():
             'use_sim_time': use_sim_time,
             'pose_latency_s': ParameterValue(
                 LaunchConfiguration('pose_latency_s'), value_type=float),
+            'camera_latency_s': ParameterValue(
+                LaunchConfiguration('camera_latency_s'), value_type=float),
             'robot_panels_topic': '/cv/robot_panels',
             'output_topic': '/cv/tracker/target_state',
             'confidence_decay_tau_s': ParameterValue(
@@ -802,7 +807,7 @@ def generate_launch_description():
         DeclareLaunchArgument('enable_target_manager', default_value='true'),
         DeclareLaunchArgument('confidence_decay_tau_s', default_value='0.60',
                               description='Shared tracker/manager capture-confidence decay.'),
-        tf_max_wait_s_arg, pose_latency_s_arg,
+        tf_max_wait_s_arg, pose_latency_s_arg, camera_latency_s_arg,
         dji_serial_bridge_node, pose_translator_node, match_wifi_guard_node,
         GroupAction(condition=UnlessCondition(LaunchConfiguration('operator_inputs_only')),
                     actions=[
