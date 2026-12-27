@@ -16,6 +16,16 @@
 #include <gtest/gtest.h>
 
 namespace rc = thornbots_pkg::room_check;
+TEST(RoomCheckCore, Percentile)
+{
+  std::vector<double> v;
+  for (int i = 0; i <= 100; ++i) {v.push_back(i);}
+  EXPECT_DOUBLE_EQ(thornbots_pkg::room_check::percentile(v, 0.50), 50);
+  EXPECT_DOUBLE_EQ(thornbots_pkg::room_check::percentile(v, 0.95), 95);
+  EXPECT_DOUBLE_EQ(thornbots_pkg::room_check::percentile(v, 1.0), 100);
+  EXPECT_DOUBLE_EQ(thornbots_pkg::room_check::percentile({}, 0.95), 0);
+}
+
 TEST(RoomCheck, HealthyCadenceAndMissingReferee)
 {
   rc::Stream s;

@@ -35,16 +35,27 @@ from launch.actions import (
 from launch.conditions import evaluate_condition_expression, IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
-    Command, EnvironmentVariable, LaunchConfiguration, PythonExpression
+    Command, EnvironmentVariable, EqualsSubstitution, LaunchConfiguration, PathJoinSubstitution,
+    PythonExpression
 )
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.substitutions import FindPackageShare
 
 
 def _canonical_real_hardware(context):
     """Rewrite real_hardware to true/false so every consumer agrees; reject other values."""
     on = evaluate_condition_expression(context, [LaunchConfiguration('real_hardware')])
     return [SetLaunchConfiguration('real_hardware', 'true' if on else 'false')]
+
+
+def _reject_camera_in_sim(context):
+    """Sim launches start their own producer; a camera beside it would be a second one."""
+    if (LaunchConfiguration('detection_producer').perform(context) == 'camera'
+            and LaunchConfiguration('real_hardware').perform(context) == 'false'):
+        raise RuntimeError('detection_producer:=camera needs real_hardware:=true; in sim, keep '
+                           "detection_producer:=external and use sim's detector")
+    return []
 
 
 def generate_launch_description():
@@ -655,6 +666,17 @@ def generate_launch_description():
         }], additional_env=udp_env,
     )
 
+    # Resolved only when selected, so sim and CI need no Isaac ROS packages. auto.launch.py
+    # already owns the serial bridge.
+    camera_launch_include = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(PathJoinSubstitution([
+            FindPackageShare('realsense_yolov8_nitros_bridge'),
+            'launch', 'isaac_ros_yolov8_realsense.launch.py'])),
+        launch_arguments={'enable_serial_bridge': 'False'}.items(),
+        condition=IfCondition(EqualsSubstitution(
+            LaunchConfiguration('detection_producer'), 'camera')),
+    )
+
     localization_launch_include = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(localization_launch),
         launch_arguments={
@@ -687,6 +709,12 @@ def generate_launch_description():
         # First: later defaults (mmm_room, autosave_map) read real_hardware.
         real_hardware_arg,
         OpaqueFunction(function=_canonical_real_hardware),
+        DeclareLaunchArgument(
+            'detection_producer', default_value='external', choices=['external', 'camera'],
+            description='Who publishes /cv/panel_detections. external: another launch (the '
+            "robot service's YOLO launch, or sim). camera: also start the RealSense/YOLO "
+            'launch here (real_hardware:=true only). See README.md, Detection producer.'),
+        OpaqueFunction(function=_reject_camera_in_sim),
         DeclareLaunchArgument('deterministic_epoch_zero', default_value='false',
                               description='Initialize the aim timers at simulated clock zero.'),
         DeclareLaunchArgument('match_wifi_off', default_value='false', choices=['true', 'false'],
@@ -781,6 +809,7 @@ def generate_launch_description():
             mcb_relay_node, waypoint_nav_node, mmm_node,
             target_selector_node, target_tracker_node, target_manager_node,
             point_to_cv_target_node,
+            camera_launch_include,
             lidar_node, lidar_self_filter_node,
             odom_tf_broadcaster_node,
             robot_state_publisher_node,
