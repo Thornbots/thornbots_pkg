@@ -206,12 +206,17 @@ inline Result detector_cadence(const Stream & boxes, const Stream & keypoints,
   }
   return (keypoints.count ? keypoints : boxes).cadence(name, start, end, expected, 0.2, 0.2);
 }
+// Lower nearest-rank percentile, q in [0, 1]; 0 when there are no samples.
+inline double percentile(const std::vector<double> & sorted, double q)
+{
+  return sorted.empty() ? 0 : sorted[static_cast<size_t>(q * (sorted.size() - 1))];
+}
 inline Result latency_score(std::vector<double> samples, size_t states,
   double future_limit, double latency_limit)
 {
   std::sort(samples.begin(), samples.end());
   const size_t n = samples.size();
-  const double p95 = n ? samples[static_cast<size_t>(0.95 * (n - 1))] : 0;
+  const double p95 = percentile(samples, 0.95);
   return verdict("capture->state latency", n >= 10 && n >= 0.8 * states &&
     samples.front() >= -future_limit && p95 <= latency_limit,
     "p95 " + number(p95) + " s; paired " + std::to_string(n) + "/" + std::to_string(states) +

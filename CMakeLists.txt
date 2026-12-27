@@ -26,6 +26,10 @@ find_package(tf2_msgs REQUIRED)
 find_package(vision_msgs REQUIRED)
 find_package(sentry_localization REQUIRED)
 find_package(slam_toolbox REQUIRED)
+find_package(ament_index_cpp REQUIRED)
+find_package(rosbag2_cpp REQUIRED)
+find_package(rosbag2_storage REQUIRED)
+find_package(tracetools REQUIRED)
 
 add_executable(room_check src/room_check.cpp)
 target_compile_features(room_check PUBLIC cxx_std_17)
@@ -33,6 +37,17 @@ target_include_directories(room_check PRIVATE include)
 ament_target_dependencies(room_check rclcpp dji_serial_bridge geometry_msgs nav_msgs
   sensor_msgs std_msgs diagnostic_msgs rcl_interfaces tf2_msgs tf2_ros vision_msgs)
 install(TARGETS room_check DESTINATION lib/${PROJECT_NAME})
+
+# Preloaded into the measured nodes by chain_benchmark only; nothing links it.
+add_library(callback_timer MODULE src/callback_timer.cpp)
+target_compile_features(callback_timer PRIVATE cxx_std_17)
+ament_target_dependencies(callback_timer tracetools)
+add_executable(chain_benchmark src/chain_benchmark.cpp)
+target_compile_features(chain_benchmark PRIVATE cxx_std_17)
+target_include_directories(chain_benchmark PRIVATE include)
+ament_target_dependencies(chain_benchmark rclcpp ament_index_cpp dji_serial_bridge
+  geometry_msgs rosbag2_cpp rosbag2_storage tf2_msgs)
+install(TARGETS callback_timer chain_benchmark DESTINATION lib/${PROJECT_NAME})
 
 add_library(armor_tracker STATIC src/armor_tracker.cpp)
 target_compile_features(armor_tracker PUBLIC cxx_std_17)

@@ -322,7 +322,8 @@ centrality, grouping and hysteresis;
 `test_target_manager_node.cpp` stamps, clears and acknowledgments, and
 `test_target_tracker_node.cpp` real ROS propagation, reset/loss delivery and
 the seeded detection-stream measurement. `test_target_handoff_ros.py` checks
-the real manager/relay/bridge path with byte-exact assign/clear flags.
+the real manager/relay/bridge path with byte-exact assign/clear flags;
+`test_chain_benchmark_ros.py` the [benchmark's](#chain-benchmark) drop and delay counts.
 `test_mcb_relay_core.cpp` covers the relocalize
 decision; `test_point_to_cv_target_core.cpp` the latency stat and idle looks;
 `test_pose_translator_node.cpp` the stamp, frame,
@@ -337,6 +338,58 @@ and process-lifecycle regressions in `test/test_operator_workflow.py`.
 The localization drift suite is `ros2 launch sim
 localization_tests.launch.py`, which launches `auto.launch.py`; see
 `sim/README.md`.
+
+## Chain benchmark
+
+`chain_benchmark` replays detections into the installed `target_selector`,
+`target_tracker` and `target_manager` at their recorded pace and prints one
+Markdown table to paste into a PR: p50/p95/p99 time per callback, latency from
+the detection's header stamp, dropped/published counts and peak CPU.
+
+```bash
+ros2 pkg prefix thornbots_pkg     # must be the overlay with your edit, see Build and launch
+ros2 run thornbots_pkg chain_benchmark --bag /path/to/bag
+ros2 run thornbots_pkg chain_benchmark --synthetic 20    # no bag: 20 s of generated 60 Hz input
+```
+
+The run prints the prefix it measured; check it before comparing two tables.
+**Only the Orin's numbers describe the robot.** x86 and Mac containers do not
+predict them. `--synthetic` is deterministic and noise-free,
+its table is labelled `SYNTHETIC input`, and it shows harness and chain
+cost, not real detection load.
+
+Record the bag on a robot with the normal stack up and a target in view (no bag
+of real 60 Hz detections exists yet):
+
+```bash
+ros2 bag record /cv/panel_detections /dji_serial_bridge/ref_sys /tf /tf_static
+```
+
+- **Isolation:** the nodes run on ROS domain 99 (`--domain` changes it), loopback
+  only, so nothing reaches a running stack's `mcb_relay`. An occupied domain
+  is refused. Leave the Isaac ROS graph running to measure under its CPU load.
+  Watch the GPU with `tegrastats` alongside; the CV chain itself uses none.
+- **Stamps:** every header is shifted by one constant to the replay time, so
+  latency includes the age the detection had when recorded; the
+  `header stamp -> replay publish` row shows that part. The end of each interval
+  is the DDS source timestamp of the output.
+- **`/cv/target_state` row:** counts only frames the manager sent, by update or
+  refresh, so it includes its [send policy](#target_manager)'s wait and `n` below
+  the frame count is not loss. The tracker row covers every frame.
+- **Drops:** messages published to a node minus callbacks it ran. The tracker's
+  latency row also counts frames lost to missing TF.
+  A `WARNING` line means the host stalled the replay itself: rerun it quieter
+  before blaming the chain.
+- **Callback time:** `libcallback_timer.so`, preloaded by the harness, stands in for
+  the ros2_tracing tracepoints rclcpp already calls. The nodes are the production
+  binaries and load nothing in a normal launch. It needs no LTTng session, but
+  an LTTng session sees no callback events from a benchmarked node. Tracker work can also run
+  in its 5 ms timer, when a frame waited for TF.
+- **CPU:** the highest 1 s window; per node as a share of one core.
+
+`--drop-every N` withholds every Nth frame after counting it as published, and
+`--delay-ms X` sleeps in the selector's callback. Use them to check the harness
+on a new machine; `test_chain_benchmark_ros.py` does so on every `colcon test`.
 
 ## Notes
 
