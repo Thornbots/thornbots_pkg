@@ -170,7 +170,12 @@ if(BUILD_TESTING)
   # The image's pip anyio ships a pytest plugin that breaks apt pytest; see setup.cfg.
   ament_add_pytest_test(thornbots_pkg_pytest test TIMEOUT 300
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    ENV "PYTEST_ADDOPTS=-p no:anyio --ignore=test/test_chain_benchmark_ros.py")
+  # Own ctest: with every retry used it makes 12 chain runs, each bounded near 38 s.
+  ament_add_pytest_test(thornbots_pkg_chain_benchmark test/test_chain_benchmark_ros.py TIMEOUT 480
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     ENV "PYTEST_ADDOPTS=-p no:anyio")
+  set_tests_properties(thornbots_pkg_chain_benchmark PROPERTIES RUN_SERIAL TRUE)
 endif()
 
 ament_package()
