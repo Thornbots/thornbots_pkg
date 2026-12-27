@@ -52,8 +52,10 @@ double wrap_to_pi(double a);
 class IdleLook
 {
 public:
-  enum class Source {LastEnemy, Hit, Zone, Hold};
-  Source source(double now_s, double target_timeout_s, bool hold) const;
+  enum class Source {LastEnemy, Hit, LidarTrack, Zone, Hold};
+  // lidar_track: a track is worth a look; it outranks only the zone and hold.
+  Source source(
+    double now_s, double target_timeout_s, bool hold, bool lidar_track = false) const;
   void target_seen(double stamp_s, const Vector3d & point);
   void hit(double stamp_s) {last_hit_s_ = stamp_s; reset();}
   void reset() {yaw_.reset(); desired_yaw_.reset();}

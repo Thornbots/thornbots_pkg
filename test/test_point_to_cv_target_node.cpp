@@ -61,6 +61,7 @@ public:
   using tp::PointToCvTarget::on_publish_tick;
   using tp::PointToCvTarget::on_target_state;
   using tp::PointToCvTarget::on_ref_sys;
+  using tp::PointToCvTarget::on_lidar_tracks;
 
   void gun_transform()
   {
@@ -82,6 +83,8 @@ public:
   }
   void set_transform(const geometry_msgs::msg::TransformStamped & tf)
   {tf_buffer_->setTransform(tf, "test", true);}
+  void set_dynamic_transform(const geometry_msgs::msg::TransformStamped & tf)
+  {tf_buffer_->setTransform(tf, "test", false);}
   void clear_transforms() {tf_buffer_ = std::make_shared<tf2_ros::Buffer>(get_clock());}
   uint32_t fallbacks() const {return latest_tf_fallbacks_;}
   void navigation_transform(double team_start_x, double team_start_y)
@@ -125,6 +128,22 @@ protected:
     rclcpp::NodeOptions options;
     options.append_parameter_override("idle_direction", "hold");
     return std::make_shared<Probe>(options);
+  }
+
+  // map->odom known at 0 and 0.1 s only, so a later track must wait.
+  static std::shared_ptr<Probe> make_strict_with_map()
+  {
+    auto node = make();
+    node->gun_transform();
+    for (const int64_t ns : {1000000, 100000000}) {
+      geometry_msgs::msg::TransformStamped tf;
+      tf.header.stamp = rclcpp::Time(ns, RCL_ROS_TIME);
+      tf.header.frame_id = "map";
+      tf.child_frame_id = "odom";
+      tf.transform.rotation.w = 1.0;
+      node->set_dynamic_transform(tf);
+    }
+    return node;
   }
 
   static std::shared_ptr<TargetState> state(int64_t detection_ns, bool valid = true)
@@ -538,6 +557,84 @@ TEST_F(NodeTest, FloatRearHitsHoldButSentinelDoesNot)
     node->time_ns(2123000001);
     EXPECT_NE(node->idle_source(), tp::IdleLook::Source::Hit);
   }
+}
+
+namespace
+{
+// One lidar track at (x, y) in map, captured at ns.
+tp::msg::LidarTrackArray::ConstSharedPtr tracks(
+  int64_t ns, double x, double y, uint8_t label = tp::msg::LidarTrack::UNCHECKED)
+{
+  auto array = std::make_shared<tp::msg::LidarTrackArray>();
+  array->header.stamp = rclcpp::Time(ns, RCL_ROS_TIME);
+  array->header.frame_id = "map";
+  tp::msg::LidarTrack track;
+  track.header = array->header;
+  track.id = 7;
+  track.position.x = x;
+  track.position.y = y;
+  track.hits = 3;
+  track.label = label;
+  array->tracks.push_back(track);
+  return array;
+}
+geometry_msgs::msg::TransformStamped map_to_odom(int64_t ns, double x)
+{
+  geometry_msgs::msg::TransformStamped tf;
+  tf.header.stamp = rclcpp::Time(ns, RCL_ROS_TIME);
+  tf.header.frame_id = "map";
+  tf.child_frame_id = "odom";
+  tf.transform.translation.x = x;
+  tf.transform.rotation.w = 1.0;
+  return tf;
+}
+}  // namespace
+
+TEST_F(NodeTest, LidarLooksTurnToATrackAtTheIdleRate)
+{
+  auto node = make();
+  node->gun_transform();
+  node->set_transform(map_to_odom(0, 1.0));
+  node->on_lidar_tracks(tracks(123000000, 1.0, 2.0));  // odom (0, 2): 90 degrees left
+  auto point = node->idle_point();
+  EXPECT_NEAR(std::atan2(point.y(), point.x()), 0.0, 1e-6);
+  node->time_ns(223000000);
+  point = node->idle_point();
+  EXPECT_NEAR(std::atan2(point.y(), point.x()), 0.05, 1e-6);  // 0.5 rad/s
+  EXPECT_NEAR(point.z(), 0.15, 1e-6);
+  for (int i = 0; i < 40; ++i) {
+    const int64_t ns = 323000000 + i * 100000000LL;
+    node->time_ns(ns);
+    node->on_lidar_tracks(tracks(ns, 1.0, 2.0));
+    point = node->idle_point();
+  }
+  EXPECT_NEAR(point.x(), 0.0, 1e-6);
+  EXPECT_NEAR(point.y(), 2.0, 1e-6);
+}
+
+TEST_F(NodeTest, LidarLooksDropCheckedAndStaleTracks)
+{
+  auto node = make();
+  node->gun_transform();
+  node->set_transform(map_to_odom(0, 0.0));
+  node->on_lidar_tracks(tracks(123000000, 0.0, 2.0));
+  node->idle_point();
+  node->time_ns(700000000);  // 0.58 s old: hold again, straight ahead
+  EXPECT_NEAR(node->idle_point().y(), 0.0, 1e-6);
+  node->on_lidar_tracks(tracks(700000000, 0.0, 2.0, tp::msg::LidarTrack::CHECKED_EMPTY));
+  node->idle_point();
+  node->time_ns(800000000);
+  EXPECT_NEAR(node->idle_point().y(), 0.0, 1e-6);
+}
+
+TEST_F(NodeTest, LidarTracksWaitForTheirCaptureTimeTfWithoutCountingAFallback)
+{
+  auto node = make_strict_with_map();
+  node->on_lidar_tracks(tracks(150000000, 0.0, 2.0));
+  node->idle_point();
+  node->time_ns(250000000);
+  EXPECT_NEAR(node->idle_point().y(), 0.0, 1e-6);
+  EXPECT_EQ(node->fallbacks(), 0u);
 }
 
 TEST_F(NodeTest, EpochZeroStartsTimersOnlyAfterClockAndAcknowledges)

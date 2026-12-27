@@ -86,7 +86,8 @@ add_executable(target_manager src/target_manager_main.cpp)
 target_link_libraries(target_manager target_manager_node)
 
 add_library(point_to_cv_target_node STATIC src/point_to_cv_target_node.cpp)
-target_link_libraries(point_to_cv_target_node PUBLIC point_to_cv_target_core)
+target_link_libraries(point_to_cv_target_node PUBLIC
+  point_to_cv_target_core lidar_tracker_core "${lidar_typesupport}")
 ament_target_dependencies(point_to_cv_target_node PUBLIC
   rclcpp rosgraph_msgs dji_serial_bridge geometry_msgs std_msgs tf2 tf2_ros)
 

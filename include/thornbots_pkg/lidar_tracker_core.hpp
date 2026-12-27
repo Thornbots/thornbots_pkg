@@ -83,6 +83,18 @@ private:
   uint32_t next_id_{1};
   double last_stamp_{-1.0};
 };
+// Which track an idle head should look at, or none. Best first: an enemy, then
+// one moving or approaching, then the nearest. A choice is kept until its track
+// goes away or is checked, or an enemy track appears, so the head finishes looks.
+class LookPicker
+{
+public:
+  std::optional<Track> pick(const std::vector<Track> & tracks, Point self);
+  void reset() {current_.reset();}
+
+private:
+  std::optional<uint32_t> current_;
+};
 }  // namespace thornbots_pkg::lidar
 
 #endif  // THORNBOTS_PKG__LIDAR_TRACKER_CORE_HPP_

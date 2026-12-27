@@ -451,6 +451,8 @@ def generate_launch_description():
                 LaunchConfiguration('cv_target_publish_rate_hz'), value_type=float
             ),
             'idle_direction': LaunchConfiguration('idle_direction'),
+            'lidar_looks': ParameterValue(
+                LaunchConfiguration('lidar_looks'), value_type=bool),
             'red_start_x': ParameterValue(
                 LaunchConfiguration('red_start_x'), value_type=float),
             'red_start_y': ParameterValue(
@@ -592,13 +594,15 @@ def generate_launch_description():
         **respawn,
     )
 
-    # Tracks for viewing only; nothing here reaches the head.
+    # Reaches the head only through point_to_cv_target's lidar_looks.
     lidar_tracker_node = Node(
         package='thornbots_pkg',
         executable='lidar_tracker',
         name='lidar_tracker',
         output='screen',
-        condition=IfCondition(LaunchConfiguration('enable_lidar_tracker')),
+        condition=IfCondition(PythonExpression([
+            "'true' in ('", LaunchConfiguration('enable_lidar_tracker'), "', '",
+            LaunchConfiguration('lidar_looks'), "')"])),
         parameters=[{
             'use_sim_time': use_sim_time,
             'saved_map': ParameterValue(PythonExpression(absolute_navigation), value_type=bool),
@@ -831,6 +835,10 @@ def generate_launch_description():
                               choices=['true', 'false'],
                               description='Publish robot tracks seen by the lidar on '
                               '/lidar/tracks and /lidar/markers. Needs a saved map.'),
+        DeclareLaunchArgument('lidar_looks', default_value='false',
+                              choices=['true', 'false'],
+                              description='With no target, turn the head to look at lidar '
+                              'tracks the camera has not checked. Starts lidar_tracker.'),
         DeclareLaunchArgument('lidar_obstacle_margin_m', default_value='0.25',
                               description='lidar_tracker: scan points this close to an occupied '
                               'saved-map cell are obstacle, not robot, metres.'),

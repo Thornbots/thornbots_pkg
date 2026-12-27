@@ -224,4 +224,28 @@ void Tracker::camera(
     }
   }
 }
+std::optional<Track> LookPicker::pick(const std::vector<Track> & tracks, Point self)
+{
+  constexpr uint32_t kMinHits = 3;  // one or two sweeps can be a localization glitch
+  constexpr double kMovingMps = 0.3;
+  const double max_range = Parameters{}.look_range;
+  const Track * best = nullptr;
+  const Track * current = nullptr;
+  std::pair<int, double> best_rank;
+  for (const auto & t : tracks) {
+    const double range = distance(t.position, self);
+    if (t.label == Label::CheckedEmpty || t.hits < kMinHits || range > max_range) {continue;}
+    // Any speed above the gate, approaching included, beats standing still.
+    const bool moving = std::hypot(t.velocity.x, t.velocity.y) >= kMovingMps;
+    const std::pair<int, double> rank{t.label == Label::Enemy ? 0 : moving ? 1 : 2, range};
+    if (!best || rank < best_rank) {best = &t; best_rank = rank;}
+    if (current_ && t.id == *current_) {current = &t;}
+  }
+  if (current && (current->label == Label::Enemy || best->label != Label::Enemy)) {
+    best = current;
+  }
+  if (!best) {current_.reset(); return std::nullopt;}
+  current_ = best->id;
+  return *best;
+}
 }  // namespace thornbots_pkg::lidar

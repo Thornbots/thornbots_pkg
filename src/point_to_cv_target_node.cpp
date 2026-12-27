@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "tf2/exceptions.h"
+#include "tf2_ros/buffer_interface.h"
 
 namespace thornbots_pkg
 {
@@ -40,6 +41,11 @@ Matrix3d quat_to_rot(double x, double y, double z, double w)
     2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y);
   return R;
 }
+
+// A track look re-aims this far off, so the track stays inside lidar_tracker's
+// look_half_angle (0.35 rad) and gets checked.
+constexpr double kLidarLookSwitchRad = 0.25;
+constexpr double kTracksMaxAgeS = 0.5;
 
 double seconds(const rclcpp::Duration & d) {return static_cast<double>(d.nanoseconds()) / 1e9;}
 double seconds(const rclcpp::Time & t) {return static_cast<double>(t.nanoseconds()) / 1e9;}
@@ -136,6 +142,11 @@ PointToCvTarget::PointToCvTarget(const rclcpp::NodeOptions & options)
   ref_sys_sub_ = create_subscription<dji_serial_bridge::msg::RefSysStatus>(
     ref_sys_topic, rclcpp::SensorDataQoS(),
     [this](dji_serial_bridge::msg::RefSysStatus::ConstSharedPtr m) {on_ref_sys(*m);});
+  if (declare_parameter("lidar_looks", false)) {
+    tracks_sub_ = create_subscription<msg::LidarTrackArray>(
+      declare_parameter("lidar_tracks_topic", std::string("/lidar/tracks")), 10,
+      [this](msg::LidarTrackArray::ConstSharedPtr m) {on_lidar_tracks(m);});
+  }
   const bool epoch_zero = declare_parameter("deterministic_epoch_zero", false);
   if (epoch_zero) {
     if (!get_parameter("use_sim_time").as_bool()) {
@@ -287,6 +298,57 @@ void PointToCvTarget::on_ref_sys(const dji_serial_bridge::msg::RefSysStatus & ms
   }
 }
 
+void PointToCvTarget::on_lidar_tracks(msg::LidarTrackArray::ConstSharedPtr msg)
+{
+  pending_tracks_.push_back(msg);
+  while (pending_tracks_.size() > 8) {pending_tracks_.pop_front();}
+}
+
+std::optional<lidar::Track> PointToCvTarget::lidar_look(
+  const rclcpp::Time & now, const Vector3d & gun)
+{
+  // Newest array whose capture-time TF has arrived; older ones are then moot. Not
+  // lookup_tf: a wait here is normal and must not count as a latest-TF fallback.
+  for (size_t i = pending_tracks_.size(); i-- > 0; ) {
+    const auto & array = *pending_tracks_[i];
+    geometry_msgs::msg::TransformStamped tf;
+    try {
+      tf = tf_buffer_->lookupTransform(
+        odom_frame_, array.header.frame_id, tf2_ros::fromMsg(array.header.stamp));
+    } catch (const tf2::TransformException &) {
+      continue;
+    }
+    const auto & q = tf.transform.rotation;
+    const Matrix3d R = quat_to_rot(q.x, q.y, q.z, q.w);
+    const Vector3d origin(
+      tf.transform.translation.x, tf.transform.translation.y, tf.transform.translation.z);
+    tracks_.clear();
+    for (const auto & m : array.tracks) {
+      const Vector3d p = R * Vector3d(m.position.x, m.position.y, m.position.z) + origin;
+      const Vector3d v = R * Vector3d(m.velocity.x, m.velocity.y, m.velocity.z);
+      lidar::Track track;
+      track.id = m.id;
+      track.position = {p.x(), p.y()};
+      track.velocity = {v.x(), v.y()};
+      track.stamp = seconds(rclcpp::Time(array.header.stamp));
+      track.hits = m.hits;
+      track.label = static_cast<lidar::Label>(m.label);
+      tracks_.push_back(track);
+    }
+    pending_tracks_.erase(pending_tracks_.begin(), pending_tracks_.begin() + i + 1);
+    break;
+  }
+  std::vector<lidar::Track> predicted;
+  for (auto track : tracks_) {
+    const double age = seconds(now) - track.stamp;
+    if (std::abs(age) > kTracksMaxAgeS) {continue;}
+    track.position.x += track.velocity.x * age;
+    track.position.y += track.velocity.y * age;
+    predicted.push_back(track);
+  }
+  return picker_.pick(predicted, {gun.x(), gun.y()});
+}
+
 std::optional<Vector3d> PointToCvTarget::idle_point_now(const rclcpp::Time & now)
 {
   const auto gun = gun_pose();
@@ -305,11 +367,18 @@ std::optional<Vector3d> PointToCvTarget::idle_point_now(const rclcpp::Time & now
     RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
       "Idle zone waits for nav_odom->odom: %s", ex.what());
   }
-  const auto source = idle_.source(seconds(now), 0.0, idle_direction_ == "hold");
+  const auto track = lidar_look(now, gun->first);
+  const auto source = idle_.source(
+    seconds(now), 0.0, idle_direction_ == "hold", track.has_value());
   if (source == IdleLook::Source::Hit || source == IdleLook::Source::Hold) {
     idle_.reset();
     return Vector3d(gun->first.x() + 3.0 * std::cos(gun->second),
       gun->first.y() + 3.0 * std::sin(gun->second), idle_height_m_);
+  }
+  if (source == IdleLook::Source::LidarTrack) {
+    return idle_.point(seconds(now), gun->first, gun->second,
+      Vector3d(track->position.x, track->position.y, idle_height_m_),
+      idle_rate_rad_s_, std::min(idle_switch_rad_, kLidarLookSwitchRad));
   }
   Vector3d desired = source == IdleLook::Source::LastEnemy ? idle_.last_enemy() : zone;
   if (source != IdleLook::Source::LastEnemy || !std::isfinite(desired.z()) || desired.z() <= 0.0) {

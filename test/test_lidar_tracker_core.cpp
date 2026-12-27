@@ -210,3 +210,43 @@ TEST(LidarTracker, MissingCameraActivityDoesNotMarkEmpty)
   tracker.camera(1, {0, 2}, 0, std::nullopt, false);
   EXPECT_EQ(tracker.snapshot(1)[0].label, Label::Unchecked);
 }
+
+namespace
+{
+using thornbots_pkg::lidar::LookPicker;
+using thornbots_pkg::lidar::Track;
+Track seen(uint32_t id, Point position, Label label = Label::Unchecked, Point velocity = {})
+{
+  Track t;
+  t.id = id; t.position = position; t.velocity = velocity; t.label = label; t.hits = 3;
+  return t;
+}
+}  // namespace
+TEST(LookPicker, RanksEnemyThenMovingThenNearest)
+{
+  const auto near = seen(1, {1, 0}), farther = seen(2, {2, 0});
+  const auto moving = seen(3, {4, 0}, Label::Unchecked, {-0.5, 0});
+  const auto enemy = seen(4, {6, 0}, Label::Enemy);
+  EXPECT_EQ(LookPicker().pick({farther, near}, {})->id, 1U);
+  EXPECT_EQ(LookPicker().pick({farther, near}, {3, 0})->id, 2U);
+  EXPECT_EQ(LookPicker().pick({near, moving}, {})->id, 3U);
+  EXPECT_EQ(LookPicker().pick({near, moving, enemy}, {})->id, 4U);
+}
+TEST(LookPicker, SkipsCheckedNewAndDistantTracks)
+{
+  auto fresh = seen(1, {1, 0}); fresh.hits = 2;
+  EXPECT_FALSE(LookPicker().pick(
+      {fresh, seen(2, {2, 0}, Label::CheckedEmpty), seen(3, {8.1, 0})}, {}));
+  EXPECT_FALSE(LookPicker().pick({}, {}));
+}
+TEST(LookPicker, FinishesALookBeforeMovingOn)
+{
+  LookPicker picker;
+  EXPECT_EQ(picker.pick({seen(1, {2, 0})}, {})->id, 1U);
+  // Neither a nearer nor a moving track interrupts; an enemy does.
+  EXPECT_EQ(picker.pick({seen(1, {2, 0}), seen(2, {1, 0}, Label::Unchecked, {1, 0})}, {})->id, 1U);
+  EXPECT_EQ(picker.pick(
+      {seen(1, {2, 0}, Label::CheckedEmpty), seen(2, {1, 0}), seen(3, {3, 0})}, {})->id, 2U);
+  EXPECT_EQ(picker.pick({seen(2, {1, 0}), seen(4, {5, 0}, Label::Enemy)}, {})->id, 4U);
+  EXPECT_EQ(picker.pick({seen(2, {1, 0})}, {})->id, 2U);
+}

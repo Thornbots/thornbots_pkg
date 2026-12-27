@@ -65,6 +65,19 @@ TEST(IdleLook, PriorityUsesNewerEnemyOrHitAndExpiresToZoneOrHold)
   EXPECT_EQ(look.source(7.6, 0.5, false), Source::Zone);
 }
 
+TEST(IdleLook, ALidarTrackOutranksOnlyZoneAndHold)
+{
+  using Source = tp::IdleLook::Source;
+  tp::IdleLook look;
+  EXPECT_EQ(look.source(1.0, 0.0, false, true), Source::LidarTrack);
+  EXPECT_EQ(look.source(1.0, 0.0, true, true), Source::LidarTrack);
+  look.hit(1.0);
+  EXPECT_EQ(look.source(3.0, 0.0, false, true), Source::Hit);
+  look.target_seen(2.0, tp::Vector3d(1, 0, 0));
+  EXPECT_EQ(look.source(5.0, 0.0, false, true), Source::LastEnemy);
+  EXPECT_EQ(look.source(5.01, 0.0, false, true), Source::LidarTrack);
+}
+
 TEST(IdleLook, RateCapsWrapsAndIgnoresSmallDirectionChanges)
 {
   IdleLook look;

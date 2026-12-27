@@ -51,7 +51,8 @@ void IdleLook::target_seen(double stamp_s, const Vector3d & point)
   reset();
 }
 
-IdleLook::Source IdleLook::source(double now_s, double timeout_s, bool hold) const
+IdleLook::Source IdleLook::source(
+  double now_s, double timeout_s, bool hold, bool lidar_track) const
 {
   const bool enemy = last_target_s_ && now_s - *last_target_s_ <= timeout_s + 3.0;
   const bool hit = last_hit_s_ && now_s - *last_hit_s_ <= 2.0;
@@ -59,6 +60,7 @@ IdleLook::Source IdleLook::source(double now_s, double timeout_s, bool hold) con
     return Source::Hit;
   }
   if (enemy) {return Source::LastEnemy;}
+  if (lidar_track) {return Source::LidarTrack;}
   return hold ? Source::Hold : Source::Zone;
 }
 

@@ -25,7 +25,7 @@ localization backends are in
 | `target_selector` | `/cv/panel_detections`, `/dji_serial_bridge/ref_sys` (team colour) | `/cv/panel_detection` (one pick), `/cv/panel_polygon` (its corners), `/cv/robot_panels` (that robot's panels) |
 | `target_tracker` | `/cv/robot_panels` | `/cv/tracker/target_state` (`TargetState`, odom frame, armor model); `/cv/tracker/measurement` (`Header` of each detection folded in); `clock_ack_topic` if set (bench only) |
 | `target_manager` | `/cv/tracker/target_state` | `/cv/target_state` (assign/update/refresh/clear); optional consumed-input and no-send acknowledgments |
-| `point_to_cv_target` | `/cv/target_state`, `/dji_serial_bridge/ref_sys` | `/cv/target` (`CVTarget`, odom frame, idle look, only while no target is tracked); `tick_topic`, `state_ack_topic` if set (bench only) |
+| `point_to_cv_target` | `/cv/target_state`, `/dji_serial_bridge/ref_sys`; `/lidar/tracks` with `lidar_looks` | `/cv/target` (`CVTarget`, odom frame, idle look, only while no target is tracked); `tick_topic`, `state_ack_topic` if set (bench only) |
 
 `mcb_relay` forwards outgoing target state, idle looks and relocalization messages to the bridge;
 pose translation, target selection and aiming consume the incoming pose/referee
@@ -977,8 +977,9 @@ TF consistent when overriding the mount; sim uses this same filter.
 ### lidar_tracker
 
 Tracks other robots all around us from `/scan`, for viewing in rviz or Foxglove.
-It commands nothing. Start it with `enable_lidar_tracker:=true` on
-`auto.launch.py` (default false). It needs a saved map (`localization_mode:=amcl`,
+It commands nothing itself; `point_to_cv_target` can [look at its tracks](#lidar-looks).
+Start it with `enable_lidar_tracker:=true` or `lidar_looks:=true` on
+`auto.launch.py` (both default false). It needs a saved map (`localization_mode:=amcl`,
 or `slam` with `load_map:=true`); otherwise it publishes an empty array and a
 throttled warning, because a live map contains the robots too.
 
@@ -1070,6 +1071,25 @@ muzzle TF, idle frames retain the last commanded point; with none (boot, or
 just after a team change) no `CV_TARGET` is sent until the TF arrives. Zone points are field coordinates transformed through
 `nav_odom -> odom` before publication; until that transform exists the point
 holds the muzzle bearing and never sends field coordinates as raw points.
+
+#### Lidar looks
+
+`lidar_looks:=true` on `auto.launch.py` (default false) lets an idle head look at
+[lidar tracks](#lidar_tracker) so the camera can confirm them. A track ranks below
+the last enemy and the hit hold and above the zone or hold look, so it never delays
+returning to an enemy or a firmware hit turn. It never fires or assigns a target:
+only the camera chain does.
+
+- **Which track**: `ENEMY` first, then one moving at 0.3 m/s or more, then the
+  nearest. It needs three supporting sweeps and to be within 8 m; `CHECKED_EMPTY`
+  tracks are skipped. The choice is kept until the track expires or is checked, or
+  an `ENEMY` track appears.
+- **The look**: the predicted track position at `idle_height_m`, turning at the same
+  `idle_rate_rad_s` cap as other idle looks. It re-aims when the bearing moved
+  0.25 rad (or `idle_switch_rad` if smaller), so the track stays inside the tracker's
+  0.35 rad look cone. An empty look of 0.6 s marks it checked and the head moves on.
+- **Data**: tracks convert from `map` to `odom` at their own stamp and are used for
+  0.5 s. Without a saved map there are none and idle looks are unchanged.
 
 The enemy zone is the other team's configured start, without a mirroring assumption.
 An optional `idle_zone` array `[x, y]` overrides that look point in field
