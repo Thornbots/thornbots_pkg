@@ -25,6 +25,7 @@
 #include "dji_serial_bridge/msg/panel_detection_array.hpp"
 #include "dji_serial_bridge/msg/target_state.hpp"
 #include "rosgraph_msgs/msg/clock.hpp"
+#include "tf2_ros/transform_broadcaster.h"
 #include "thornbots_pkg/target_manager_node.hpp"
 #include "thornbots_pkg/target_tracker_node.hpp"
 
@@ -119,6 +120,18 @@ class ReacquireTrackerRosTest : public TrackerRosTest
     options.append_parameter_override("max_outliers", 1);
   }
 };
+// Detections stamped 30 ms late, poses stamped 10 ms late.
+class LatencyTrackerRosTest : public TrackerRosTest
+{
+protected:
+  static constexpr int64_t kCameraLatencyNs = 30000000LL, kPoseLatencyNs = 10000000LL;
+  void configure_tracker(rclcpp::NodeOptions & options) override
+  {
+    options.append_parameter_override("camera_latency_s", kCameraLatencyNs * 1e-9);
+    options.append_parameter_override("pose_latency_s", kPoseLatencyNs * 1e-9);
+  }
+  static int64_t ns(const builtin_interfaces::msg::Time & t) {return rclcpp::Time(t).nanoseconds();}
+};
 class MissingTransformTrackerRosTest : public TrackerRosTest
 {
 protected:
@@ -206,6 +219,53 @@ TEST_F(TrackerRosTest, EmptyInputPreservesEvidenceThenRetiresWithExplicitStatus)
   EXPECT_FALSE(raw.back().selected_track);
   EXPECT_FALSE(raw.back().valid);
   EXPECT_TRUE(raw.back().reset);
+}
+
+TEST_F(LatencyTrackerRosTest, EachLatencyAppliesOnceAndInItsOwnDirection)
+{
+  constexpr int64_t input = 10000000000LL, now = 10050000000LL;
+  tf2_ros::TransformBroadcaster broadcaster(*peer);
+  ASSERT_TRUE(spin_until([this]() {return peer->count_subscribers("/tf") == 1;}));
+  // The camera moves at 10 m/s, so the panel's y tells which pose stamp was used.
+  for (const int64_t at : {input - 100000000LL, input + 100000000LL}) {
+    geometry_msgs::msg::TransformStamped t;
+    t.header.frame_id = "odom"; t.child_frame_id = "moving_camera";
+    t.header.stamp = rclcpp::Time(at, RCL_ROS_TIME);
+    t.transform.translation.y = (at - input) * 1e-8;
+    t.transform.rotation.w = 1.0;
+    broadcaster.sendTransform(t);
+  }
+  set_time(now);
+  auto p = capture(input, 1.0F); p.header.frame_id = "moving_camera";
+  send(p);
+  ASSERT_TRUE(raw.back().valid);
+  EXPECT_EQ(ns(raw.back().input_stamp), input);
+  EXPECT_EQ(ns(raw.back().detection_stamp), input - kCameraLatencyNs);
+  EXPECT_EQ(ns(raw.back().header.stamp), now);
+  EXPECT_NEAR(raw.back().panel.y, (kPoseLatencyNs - kCameraLatencyNs) * 1e-8, 1e-6);
+  EXPECT_NEAR(
+    raw.back().confidence, std::exp(-(now - input + kCameraLatencyNs) * 1e-9 / 0.6), 1e-6);
+  ASSERT_TRUE(spin_until([this]() {return !managed.empty();}));
+  EXPECT_EQ(managed.back().header, raw.back().header);
+  EXPECT_EQ(managed.back().detection_stamp, raw.back().detection_stamp);
+}
+
+TEST_F(LatencyTrackerRosTest, EmptyInputStatusCarriesTheCorrectedCaptureTime)
+{
+  auto empty = capture(); empty.detections.clear();
+  send(empty);
+  EXPECT_FALSE(raw.back().selected_track);
+  EXPECT_EQ(raw.back().input_stamp, empty.header.stamp);
+  EXPECT_EQ(ns(raw.back().detection_stamp), ns(empty.header.stamp) - kCameraLatencyNs);
+
+  send(capture());
+  ASSERT_TRUE(raw.back().valid);
+  set_time(10525000000LL);
+  empty.header.stamp = tracker->now();
+  send(empty);
+  EXPECT_TRUE(raw.back().reset);
+  EXPECT_EQ(raw.back().input_stamp, empty.header.stamp);
+  EXPECT_EQ(ns(raw.back().detection_stamp), ns(empty.header.stamp) - kCameraLatencyNs);
 }
 
 TEST_F(MissingTransformTrackerRosTest, MissingTransformCannotSeedOrRefreshEvidence)

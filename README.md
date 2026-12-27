@@ -341,8 +341,10 @@ centrality, grouping and hysteresis;
 `test_target_manager_node.cpp` stamps, clears and acknowledgments, and
 `test_target_tracker_node.cpp` real ROS propagation, reset/loss delivery and
 the seeded detection-stream measurement. `test_target_handoff_ros.py` checks
-the real manager/relay/bridge path with byte-exact assign/clear flags;
-`test_chain_benchmark_ros.py` the [benchmark's](#chain-benchmark) drop and delay counts.
+the real manager/relay/bridge path with byte-exact assign/clear flags.
+`test_capture_stamp_ros.py` runs selector to bridge and checks that the capture
+stamp, less `camera_latency_s` once, reaches the UART ages.
+`test_chain_benchmark_ros.py` checks the [benchmark's](#chain-benchmark) drop and delay counts.
 `test_mcb_relay_core.cpp` covers the relocalize
 decision; `test_point_to_cv_target_core.cpp` the latency stat and idle looks;
 `test_pose_translator_node.cpp` the stamp, frame,
