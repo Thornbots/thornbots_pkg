@@ -123,6 +123,25 @@ def test_planner_arguments_moved_to_the_mcb_are_not_declared():
     assert {'cv_target_publish_rate_hz', 'idle_direction', 'target_state_topic'} <= declared
 
 
+@pytest.mark.parametrize('arguments,camera,pose', [
+    ({}, 0.0, 0.01), ({'camera_latency_s': '1', 'pose_latency_s': '0'}, 1.0, 0.0)])
+def test_latencies_reach_the_tracker_as_floats(arguments, camera, pose):
+    from launch_ros.utilities import evaluate_parameters
+
+    context = LaunchContext()
+    context.launch_configurations.update(arguments)
+    description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    for entity in description.entities:
+        if isinstance(entity, DeclareLaunchArgument):
+            entity.visit(context)
+    tracker, = [n for n in _nodes(description.entities) if n.node_executable == 'target_tracker']
+    parameters, = evaluate_parameters(context, tracker._Node__parameters)
+    # target_tracker declares doubles, and rclcpp aborts it on an integer override.
+    for name, expected in (('camera_latency_s', camera), ('pose_latency_s', pose)):
+        assert isinstance(parameters[name], float), name
+        assert parameters[name] == expected
+
+
 @pytest.mark.parametrize('weight,bonus', [('2', '0'), ('1.0', '0.5'), ('-1', '1e-1')])
 def test_selector_weights_reach_the_node_as_floats(weight, bonus):
     from launch_ros.utilities import evaluate_parameters
