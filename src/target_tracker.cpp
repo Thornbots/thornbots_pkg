@@ -255,7 +255,7 @@ private:
     if (!last_output_) {
       out.header.stamp = at;
       out.header.frame_id = odom_frame_;
-      out.detection_stamp = msg.header.stamp;
+      out.detection_stamp = capture_time(msg);
       out.selected_track = false;
     }
     out.reset = false;
@@ -268,7 +268,7 @@ private:
       out.valid = false;
       out.reset = true;
       out.header.stamp = at;
-      out.detection_stamp = msg.header.stamp;
+      out.detection_stamp = capture_time(msg);
       tracker_.reset();
       confidence_.reset();
       detection_stamp_.reset();
