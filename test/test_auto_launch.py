@@ -224,3 +224,74 @@ def test_practice_team_reaches_the_idle_look(team):
     look, = [n for n in _nodes(description.entities) if n.node_executable == 'point_to_cv_target']
     parameters, = evaluate_parameters(context, look._Node__parameters)
     assert parameters['explicit_team'] == team
+
+
+def _camera_includes(entities):
+    from launch.actions import GroupAction, IncludeLaunchDescription
+    for entity in entities:
+        if isinstance(entity, GroupAction):
+            yield from _camera_includes(entity.get_sub_entities())
+        elif (isinstance(entity, IncludeLaunchDescription)
+                and 'realsense_yolov8_nitros_bridge' in entity.launch_description_source.location):
+            yield entity
+
+
+@pytest.mark.parametrize('arguments,started', [
+    ({}, 0),
+    ({'real_hardware': 'false'}, 0),
+    ({'detection_producer': 'external'}, 0),
+    ({'detection_producer': 'camera'}, 1),
+    ({'detection_producer': 'camera', 'real_hardware': '1'}, 1),
+])
+def test_one_detection_producer_per_mode(arguments, started):
+    from launch.actions import OpaqueFunction
+
+    context = LaunchContext()
+    context.launch_configurations.update(arguments)
+    description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    for entity in description.entities:
+        if isinstance(entity, (DeclareLaunchArgument, OpaqueFunction)):
+            for action in entity.visit(context) or []:
+                action.visit(context)
+    include, = _camera_includes(description.entities)
+    assert int(include.condition.evaluate(context)) == started
+    # external leaves the producer to another launch; no node here may be a second one.
+    assert not [n for n in _nodes(description.entities)
+                if n.node_package in ('sim', 'roi_depth_query', 'realsense_yolov8_nitros_bridge')]
+
+
+def test_camera_producer_resolves_the_yolo_launch_without_a_second_bridge(tmp_path, monkeypatch):
+    package = 'realsense_yolov8_nitros_bridge'
+    marker = tmp_path / 'share/ament_index/resource_index/packages' / package
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    target = tmp_path / 'share' / package / 'launch/isaac_ros_yolov8_realsense.launch.py'
+    target.parent.mkdir(parents=True)
+    target.write_text('from launch import LaunchDescription\n\n\n'
+                      'def generate_launch_description():\n    return LaunchDescription([])\n')
+    monkeypatch.setenv('AMENT_PREFIX_PATH', str(tmp_path), prepend=':')
+    context = LaunchContext()
+    description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    include, = _camera_includes(description.entities)
+    include.launch_description_source.get_launch_description(context)
+    assert include.launch_description_source.location == str(target)
+    assert dict(include.launch_arguments) == {'enable_serial_bridge': 'False'}
+
+
+@pytest.mark.parametrize('arguments,error,message', [
+    ({'detection_producer': 'camera', 'real_hardware': 'false'}, RuntimeError,
+     'needs real_hardware:=true'),
+    ({'detection_producer': 'sim'}, RuntimeError, 'detection_producer'),
+])
+def test_bad_detection_producer_fails_the_launch(arguments, error, message, capsys):
+    from launch.actions import OpaqueFunction
+
+    context = LaunchContext()
+    context.launch_configurations.update(arguments)
+    description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    with pytest.raises(error) as raised:
+        for entity in description.entities:
+            if isinstance(entity, (DeclareLaunchArgument, OpaqueFunction)):
+                for action in entity.visit(context) or []:
+                    action.visit(context)
+    assert message in str(raised.value) + capsys.readouterr().err

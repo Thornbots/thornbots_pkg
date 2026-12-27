@@ -235,6 +235,25 @@ ros2 launch thornbots_pkg auto.launch.py real_hardware:=false localization_mode:
 ros2 launch thornbots_pkg auto.launch.py real_hardware:=false localization_mode:=none use_rf2o:=false
 ```
 
+#### Detection producer
+
+`detection_producer` says who publishes `/cv/panel_detections`. Run exactly one
+producer.
+
+- `external` (default): this launch starts none. On a robot the boot service runs
+  the [YOLO launch](../realsense-yolov8-nitros-bridge/README.md#full-robot-pipeline)
+  beside it; in sim the `sim` launch supplies the detector.
+- `camera`: this launch also includes that YOLO launch, with its serial bridge
+  off. It needs `real_hardware:=true`, the Isaac ROS packages and the YOLO
+  launch's own arguments, such as `engine_file_path`, which pass through. If the
+  perception container exits, the whole launch stops. Don't use it while the boot
+  service or a second YOLO launch is running.
+
+```bash
+ros2 launch thornbots_pkg auto.launch.py detection_producer:=camera \
+  engine_file_path:=<engine> decoder:=yolo26
+```
+
 `dds_transport` picks the DDS transport per node. On `default`, most nodes use
 the container profile (shared memory plus UDP), and six small high-level
 publishers (`dji_serial_bridge`, `pose_translator`, `odom_tf_broadcaster`,
