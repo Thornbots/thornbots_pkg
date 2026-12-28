@@ -13,6 +13,7 @@ import importlib.machinery
 import importlib.util
 import json
 import math
+import os
 from pathlib import Path
 import sys
 from types import SimpleNamespace as NS
@@ -287,6 +288,39 @@ def test_preflight_rejection_reports_the_failing_values(monkeypatch, stamps, rea
     )
     with pytest.raises(ValueError, match='stale or non-increasing: ' + reason):
         workflow.preflight(NS(node=node, wait=deliver), NS(max_age=30.0, timeout=1.0))
+
+
+@pytest.mark.parametrize('sim_time, existing, remote, during', [
+    (True, None, 'false', '/share/config/fastdds_udp_only_local.xml'),
+    (True, '/etc/fastdds/profile.xml', 'true', '/share/config/fastdds_udp_only.xml'),
+    (False, None, 'false', None),
+    (False, '/etc/fastdds/profile.xml', 'false', '/etc/fastdds/profile.xml'),
+])
+def test_only_a_sim_time_participant_uses_udp(monkeypatch, sim_time, existing, remote, during):
+    seen = []
+    node = NS(
+        set_parameters=lambda values: None,
+        get_clock=lambda: NS(now=lambda: NS(nanoseconds=1)),
+    )
+    rclpy = NS(
+        init=lambda args: seen.append(os.environ.get(workflow.DDS_PROFILE)),
+        create_node=lambda name: node,
+        ok=lambda: True,
+        spin_once=lambda node, timeout_sec: None,
+    )
+    monkeypatch.setitem(sys.modules, 'rclpy', rclpy)
+    monkeypatch.setitem(sys.modules, 'rclpy.parameter', NS(Parameter=lambda *a, **k: None))
+    monkeypatch.setitem(sys.modules, 'ament_index_python', NS())
+    monkeypatch.setitem(sys.modules, 'ament_index_python.packages',
+                        NS(get_package_share_directory=lambda name: '/share'))
+    monkeypatch.setenv('THORNBOTS_REMOTE_DDS', remote)
+    if existing is None:
+        monkeypatch.delenv(workflow.DDS_PROFILE, raising=False)
+    else:
+        monkeypatch.setenv(workflow.DDS_PROFILE, existing)
+    workflow.Runtime(sim_time)
+    assert seen == [during]
+    assert os.environ.get(workflow.DDS_PROFILE) == existing
 
 
 def pose(covariance=None, x=1.0, yaw=0.0):
