@@ -20,6 +20,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include "dji_serial_bridge/msg/cv_target.hpp"
@@ -84,6 +85,11 @@ public:
     p.max_jump_m = declare_parameter("max_jump_m", 1.0);
     p.max_step_m = declare_parameter("max_step_m", 0.3);
     p.max_start_error_m = declare_parameter("max_start_error_m", 1.0);
+    p.recover_after_reboot = declare_parameter("recover_after_reboot", true);
+    p.reboot_coast_s = declare_parameter("reboot_coast_s", 0.5);
+    if (!std::isfinite(p.reboot_coast_s) || p.reboot_coast_s < 0.0) {
+      throw std::invalid_argument("reboot_coast_s must be finite and nonnegative");
+    }
     p.startup_span_s = declare_parameter("startup_span_s", 0.1);
     p.startup_spread_m = declare_parameter("startup_spread_m", 0.15);
     p.refresh_s = declare_parameter("refresh_s", 1.0);
@@ -92,6 +98,15 @@ public:
     const double red_y = declare_parameter("red_start_y", -3.0);
     const double blue_x = declare_parameter("blue_start_x", 5.25);
     const double blue_y = declare_parameter("blue_start_y", -3.0);
+    // Practice side without a referee; a REF_SYS with a robot ID still replaces it.
+    const auto explicit_team = declare_parameter("explicit_team", std::string(""));
+    if (!explicit_team.empty() && explicit_team != "red" && explicit_team != "blue") {
+      throw std::invalid_argument("explicit_team must be empty, red or blue");
+    }
+    if (!explicit_team.empty()) {
+      const bool blue = explicit_team == "blue";
+      relocalizer_.set_start(blue ? blue_x : red_x, blue ? blue_y : red_y);
+    }
     referee_sub_ = create_subscription<dji_serial_bridge::msg::RefSysStatus>(
       "/dji_serial_bridge/ref_sys", rclcpp::SensorDataQoS(),
       [this, red_x, red_y, blue_x, blue_y](dji_serial_bridge::msg::RefSysStatus::ConstSharedPtr msg) {

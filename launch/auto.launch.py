@@ -393,6 +393,10 @@ def generate_launch_description():
                          LaunchConfiguration('blue_start_x'), value_type=float),
                      'blue_start_y': ParameterValue(
                          LaunchConfiguration('blue_start_y'), value_type=float),
+                     'explicit_team': ParameterValue(
+                         LaunchConfiguration('seed_explicit_team'), value_type=str),
+                     'recover_after_reboot': ParameterValue(
+                         LaunchConfiguration('recover_after_mcb_reboot'), value_type=bool),
                      'absolute_pose': ParameterValue(
                          PythonExpression(absolute_navigation), value_type=bool),
                      'target_state_input_topic': LaunchConfiguration('target_state_topic'),
@@ -747,6 +751,10 @@ def generate_launch_description():
                               description='Practice team without referee, for navigation '
                               'and the idle look; '
                               'never bypasses the AMCL referee gate.'),
+        DeclareLaunchArgument('recover_after_mcb_reboot', default_value='true',
+                              choices=['true', 'false'],
+                              description='mcb_relay resumes corrections near the last accepted '
+                              'position when raw odometry restarts mid-match. See README.md.'),
         DeclareLaunchArgument(
             'allow_latest_tf', default_value='true', choices=['true', 'false'],
             description='point_to_cv_target takes the newest TF when true (the robot). '

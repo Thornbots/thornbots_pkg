@@ -905,11 +905,32 @@ fix. With `use_rf2o:=true` the trigger is therefore 0.1 to 0.35 m, so
 the MCB gets its field start and not small later corrections.
 The fallback shares input freshness and fresh-input retries. A clock reset or >1 m raw
 step clears history and startup state. The startup prior only rejects an implausible
-first fix; subsequent corrections use absolute map poses. A wrong AMCL basin
+first fix: AMCL once settled [about 9 m away with a small
+covariance](../docs/investigations/absolute-relocalize-2026-11-11.html). Subsequent corrections use absolute map poses. A wrong AMCL basin
 stays unlocalized until the source recovers or an operator resets localization. Covariance must be finite and positive
 semidefinite. Inputs rejected by the map-pose contract never produce fixes.
 A rejected >1 m jump requires a subsequent plausible pose or operator recovery;
 there is no automatic acceptance of a large new global origin.
+
+An MCB reboot restarts raw odometry at zero wherever the robot is, so away from the start
+the team-start prior rejects every correct fix. The map pose does not use raw position and
+stays right. With `recover_after_reboot` (default true; `auto.launch.py`
+`recover_after_mcb_reboot`), a >1 m raw step after an accepted fix therefore also allows
+a first fix within 1.0 m of either
+
+- the last held navigation position, plus `reboot_coast_s` (0.5 s, unmeasured) times the
+  last speed for rolling while the MCB was down: raw odometry restarted there; or
+- the last held offset: raw odometry kept its origin, as when frozen pods catch up.
+
+Every other startup gate still applies. Before the first accepted fix, and after a clock
+reset, only the team start counts, so a wrong first fix is rejected as before. A relay that
+restarts together with the MCB has no last position and also needs the team start. A
+reboot within 1 m of raw zero is not seen as a reset; normal corrections handle it unless
+the offset error exceeds the 1.0 m jump gate.
+
+`explicit_team` (`seed_explicit_team`) sets the team start without a referee, until a
+REF_SYS with a nonzero robot ID arrives. It opens only this gate: AMCL and saved-map SLAM
+still [wait for a referee](../sentry_localization/README.md#initial-field-position).
 
 `/mcb/navigation_odom` estimates firmware's **held** position: raw odometry plus
 the last sent offset after predicted application time. It is stamped with raw

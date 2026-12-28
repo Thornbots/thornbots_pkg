@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include "thornbots_pkg/mcb_relay_core.hpp"
 
@@ -397,4 +398,151 @@ TEST(AbsoluteRelocalizer, StartupRejectsWrongFieldBasinEvenWithSmallCovariance)
   EXPECT_FALSE(rel.decide(1.4, -5.25, -3, .04, 1.4));
   rel.add_odom(1.6, 0, 0, 0, 0);
   EXPECT_TRUE(rel.decide(1.6, -5.25, -3, .04, 1.6));
+}
+
+namespace
+{
+// Drives the relay as the robot would: raw /odom at 100 Hz, map pose at 25 Hz.
+struct Drive
+{
+  Relocalizer rel;
+  double t = 1.0, raw_x = 0.0, raw_y = 0.0;
+  double map_x = -5.25, map_y = -3.0;  // truth, the red start
+
+  explicit Drive(Relocalizer::Params p = absolute_params())
+  : rel(p) {rel.set_start(-5.25, -3.0);}
+
+  // Sends in this many seconds; the map pose reads truth plus (off_x, off_y).
+  unsigned run(double seconds, double vx = 0.0, double off_x = 0.0, double off_y = 0.0)
+  {
+    unsigned sent = 0;
+    for (int i = 0; i < std::lround(seconds * 100); ++i) {
+      t += 0.01;
+      raw_x += vx * 0.01;
+      map_x += vx * 0.01;
+      rel.add_odom(t, raw_x, raw_y, vx, 0.0);
+      if (i % 4 == 0) {
+        last = rel.decide(t, map_x + off_x, map_y + off_y, .04, t);
+        if (last) {++sent; sent_x = last->x; sent_y = last->y;}
+      }
+    }
+    return sent;
+  }
+
+  // The MCB is silent for `down_s` while the robot coasts, then counts from zero.
+  void reboot(double down_s = 4.0, double coast_x = 0.0)
+  {
+    t += down_s;
+    map_x += coast_x;
+    raw_x = raw_y = 0.0;
+  }
+
+  std::optional<tp::RelocalizeCommand> last;
+  double sent_x = 0.0, sent_y = 0.0;
+};
+}  // namespace
+
+TEST(McbReboot, AwayFromTheStartGetsItsPositionBack)
+{
+  Drive robot;
+  ASSERT_GT(robot.run(3.7, 1.0), 0u);
+  ASSERT_GT(robot.run(1.0), 0u);
+  robot.reboot();
+  EXPECT_GT(robot.run(30.0), 0u);
+  EXPECT_NEAR(robot.sent_x, robot.map_x, 1e-6);
+  EXPECT_NEAR(robot.sent_y, robot.map_y, 1e-6);
+  const auto held = robot.rel.navigation_at(robot.t);
+  ASSERT_TRUE(held);
+  EXPECT_NEAR(held->first, robot.map_x, 1e-6);
+}
+
+TEST(McbReboot, RecoveryIsOffWhenDisabled)
+{
+  auto p = absolute_params();
+  p.recover_after_reboot = false;
+  Drive robot(p);
+  ASSERT_GT(robot.run(3.7, 1.0), 0u);
+  robot.reboot();
+  EXPECT_EQ(robot.run(30.0), 0u);
+}
+
+TEST(McbReboot, WrongFixAfterTheRebootIsRejected)
+{
+  Drive robot;
+  ASSERT_GT(robot.run(3.7, 1.0), 0u);
+  ASSERT_GT(robot.run(1.0), 0u);
+  robot.reboot();
+  EXPECT_EQ(robot.run(10.0, 0.0, 2.5, 0.0), 0u);
+  EXPECT_GT(robot.run(1.0), 0u);  // recovers once the map pose does
+}
+
+TEST(McbReboot, WrongFirstFixIsStillRejectedWhateverTheOdometryDoes)
+{
+  Drive robot;
+  EXPECT_EQ(robot.run(3.7, 1.0, 6.0, -2.0), 0u);
+  robot.reboot();
+  EXPECT_EQ(robot.run(10.0, 0.0, 6.0, -2.0), 0u);
+}
+
+TEST(McbReboot, CoastingWidensTheGateOnlyByTheLastSpeed)
+{
+  Drive parked, moving;
+  ASSERT_GT(parked.run(3.7, 1.0), 0u);
+  ASSERT_GT(parked.run(1.0), 0u);
+  parked.reboot(4.0, 1.5);
+  EXPECT_EQ(parked.run(5.0), 0u);
+  ASSERT_GT(moving.run(2.0, 2.0), 0u);
+  moving.reboot(4.0, 1.5);  // 2 m/s x 0.5 s on top of 1.0 m
+  EXPECT_GT(moving.run(5.0), 0u);
+}
+
+TEST(McbReboot, SurvivesRepeatedRebootsAndThePicoKeepingItsCount)
+{
+  Drive robot;
+  ASSERT_GT(robot.run(3.7, 1.0), 0u);
+  ASSERT_GT(robot.run(1.0), 0u);
+  // Only the MCB restarted: raw reads zero until the first I2C read, then the old count.
+  robot.reboot();
+  EXPECT_EQ(robot.run(0.05), 0u);
+  robot.raw_x = 3.7;
+  EXPECT_GT(robot.run(2.0), 0u);
+  EXPECT_GT(robot.run(3.0, 1.0), 0u);
+  robot.reboot();
+  // Rebooted again after driving on without an acceptable fix.
+  EXPECT_EQ(robot.run(2.0, 1.0, 5.0, 0.0), 0u);
+  robot.reboot();
+  EXPECT_GT(robot.run(2.0), 0u);
+  EXPECT_NEAR(robot.sent_x, robot.map_x, 1e-6);
+}
+
+TEST(McbReboot, PodsCatchingUpKeepTheOldOrigin)
+{
+  Drive robot;
+  ASSERT_GT(robot.run(3.7, 1.0), 0u);
+  robot.reboot();
+  ASSERT_GT(robot.run(2.0), 0u);  // the origin is no longer the team start
+  // Frozen pods resume with everything they missed.
+  robot.t += 1.0;
+  robot.raw_x += 3.0;
+  robot.map_x += 3.0;
+  EXPECT_GT(robot.run(2.0), 0u);
+  EXPECT_NEAR(robot.sent_x, robot.map_x, 1e-6);
+}
+
+TEST(McbReboot, RobotCarriedBackToItsStartIsStillAccepted)
+{
+  Drive robot;
+  ASSERT_GT(robot.run(3.7, 1.0), 0u);
+  robot.reboot();
+  robot.map_x = -5.25;
+  EXPECT_GT(robot.run(2.0), 0u);
+}
+
+TEST(McbReboot, ClockResetForgetsTheLastPosition)
+{
+  Drive robot;
+  ASSERT_GT(robot.run(3.7, 1.0), 0u);
+  robot.t = 0.0;  // a simulation restart, not a reboot
+  robot.raw_x = 0.0;
+  EXPECT_EQ(robot.run(5.0), 0u);
 }
