@@ -19,7 +19,7 @@ localization backends are in
 | `lidar_self_filter` | `/scan_raw` | `/scan`, head blind sector blanked |
 | `match_wifi_guard` | `/dji_serial_bridge/ref_sys` | opt-in host Wi-Fi disconnect request |
 | `mmm` | PING, `/scan`, `/odom`, `/joint_states`, referee team, `map->root` TF | PING, SLAM reset and localization save service; opt-in host shutdown request |
-| `mcb_relay` | `/localization/map_odom` (mapping/none: `/localization/odom`), `/odom`, `/cv/target`, `/cv/target_state` | `dji_serial_bridge_node`'s `~/relocalize`, `~/cv_target`, `~/target_state`, `/mcb/navigation_odom`; sets `type_c_based_patrol` on both |
+| `mcb_relay` | `/localization/map_odom` (mapping/blank-map slam/none: `/localization/odom`), `/odom`, `/cv/target`, `/cv/target_state`, `/dji_serial_bridge/ref_sys`, `/dji_serial_bridge/ping_from_mcb` | `dji_serial_bridge_node`'s `~/relocalize`, `~/cv_target`, `~/target_state`, `/mcb/navigation_odom`; sets `type_c_based_patrol` on both |
 | `waypoint_nav` ([thornbots_nav](../nav_pkg/README.md)) | `/dji_serial_bridge/ref_sys`, `/mcb/navigation_odom` | `dji_serial_bridge_node`'s `~/nav_goal` (absolute field waypoint) |
 | `target_selector` | `/cv/panel_detections`, `/dji_serial_bridge/ref_sys` (team colour) | `/cv/panel_detection` (one pick), `/cv/panel_polygon` (its corners), `/cv/robot_panels` (that robot's panels) |
 | `target_tracker` | `/cv/robot_panels` | `/cv/tracker/target_state` (`TargetState`, odom frame, armor model); `/cv/tracker/measurement` (`Header` of each detection folded in); `clock_ack_topic` if set (bench only) |
@@ -181,7 +181,7 @@ from there. Detections, target state and aim use raw,
 never-relocalized `odom`, since
 `map` corrections can jump mid-shot; `map` is for strategy. See
 [firmware/frame coordination](../ros2_dji_serial_bridge/README.md#aim-and-navigation-frames)
-and [remaining work](../docs/ROADMAP.md#b-hit-while-we-move).
+and [remaining work](../docs/ROBOT_TESTS.md#moving-aim).
 
 ## Build and launch
 
@@ -210,7 +210,7 @@ launch itself.
 # Real hardware (default): also starts dji_serial_bridge_node and sllidar_ros2, wall-clock time.
 ros2 launch thornbots_pkg auto.launch.py
 
-# Sim: start `ros2 launch sim sim.launch.py` first; it provides /dji_serial_bridge/pose and /scan.
+# Sim: start `ros2 launch sim sim.launch.py` first; it provides /dji_serial_bridge/pose and /scan_raw.
 ros2 launch thornbots_pkg auto.launch.py real_hardware:=false
 ```
 
@@ -246,7 +246,7 @@ producer.
 
 - `external` (default): this launch starts none. On a robot the boot service runs
   the [YOLO launch](../realsense-yolov8-nitros-bridge/README.md#full-robot-pipeline)
-  beside it; in sim the `sim` launch supplies the detector.
+  beside it; in sim, `sim.launch.py spawn_target:=true` or a bench launch supplies it.
 - `camera`: this launch also includes that YOLO launch, with its serial bridge
   off. It needs `real_hardware:=true`, the Isaac ROS packages and the YOLO
   launch's own arguments, such as `engine_file_path`, which pass through. If the
@@ -265,7 +265,7 @@ publishers (`dji_serial_bridge`, `pose_translator`, `odom_tf_broadcaster`,
 to `config/fastdds_udp_only.xml`. That pinning buys visibility rather than
 throughput: a node on shared memory is nearly invisible to `ros2 topic`/`node
 list` run in a shell on the same machine, though other machines see it fine.
-Pinning those six keeps pose, odom, TF and the CV target greppable from a
+Pinning those keeps pose, odom, TF and the CV target greppable from a
 robot terminal. `dds_transport:=udp_only` puts every node this file launches
 on UDP; it does not reach `sentry_localization`'s nodes or the camera launch.
 
@@ -280,7 +280,7 @@ containers have both off. Off-machine DDS is the `remote_dds` launch argument,
 default `$THORNBOTS_REMOTE_DDS` (the robot service sets it from `launch.env`).
 Off means discovery stays on the machine: `config/fastdds_local.xml` (shared memory
 and loopback UDP, initial peers `127.0.0.1` only) as the default profile, no
-`ROS_AUTOMATIC_DISCOVERY_RANGE`, and the six pinned publishers (and
+`ROS_AUTOMATIC_DISCOVERY_RANGE`, and the pinned nodes (and
 `sentry_localization`'s two) on loopback-only `*_local.xml` twins of the UDP-only
 profiles with `SYSTEM_DEFAULT`. The `LOCALHOST` range is not used: measured
 2026-11-06, a 21-node sim stack under it, with or without the profile, timed out
@@ -1063,8 +1063,8 @@ For the robot service, set `AUTO_LAUNCH_ARGS="idle_direction:=hold"` in
 at the zone. The startup script already forwards these arguments to
 `auto.launch.py`; other launch settings can remain in the same variable.
 
-Anything that publishes a `TargetState` can drive the node: `target_tracker` on
-hardware, `sim`'s `target_state_truth` on the aiming bench. For simulated
+`target_manager` drives the node, fed by `target_tracker` on hardware and by
+`sim`'s `target_state_truth` on the aiming bench. For simulated
 lockstep initialization, `deterministic_epoch_zero:=true` on `auto.launch.py`
 makes this node wait for an actual zero `/clock` before creating its publish and
 watchdog timers. It then publishes a reliable, transient-local zero-stamped
@@ -1167,10 +1167,10 @@ rf2o/EKF. Sim wheels are exact, so wheel slip on the robot is untested.
 Field startup first runs the raw-input
 stack with only UART input and pose translation (no relay or command producers), verifies referee team and raw
 start, and stops that stack before launching the selected backend. Field
-rf2o/EKF startup independently waits up to 15 wall seconds for a nonzero referee
-assignment and a subsequent fresh `/odom` at that team's start. Explicit
-`--no-referee` bypasses only the referee gate: EKF still checks fresh raw x/y
-against the explicit team's start after restart. `--raw-odom` is retained as an
+rf2o/EKF startup then applies its own
+[referee and raw-zero gate](../sentry_localization/README.md#initial-field-position),
+with no referee deadline. Explicit `--no-referee` bypasses only the referee
+gate: EKF still requires fresh raw x/y within 0.3 m of zero after restart. `--raw-odom` is retained as an
 explicit alias for the wheel default. Room rehearsal uses `mapping "$SESSION" --room`,
 then the same boot/save steps, `prepare-room "$SESSION"`, and `localize
 "$SESSION"`. Room `localize` sets both team starts to the bundle's boot root,
