@@ -605,6 +605,10 @@ def generate_launch_description():
             'odom_frame': LaunchConfiguration('aim_frame'),
             # Gazebo captures every ray at the scan stamp.
             'scan_is_instantaneous': ParameterValue(use_sim_time, value_type=bool),
+            # sllidar reverses the rays of a lidar that is not inverted.
+            'rays_reversed': ParameterValue(PythonExpression([
+                "'", LaunchConfiguration('lidar_inverted'), "'.lower() != 'true'"]),
+                value_type=bool),
             'target_state_topic': LaunchConfiguration('target_state_topic'),
             'panel_array_topic': LaunchConfiguration('panel_array_topic'),
             'lidar_obstacle_margin_m': ParameterValue(

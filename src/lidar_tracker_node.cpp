@@ -71,6 +71,9 @@ public:
     // Only a saved field map separates robots from obstacles; a live one maps robots too.
     saved_map_ = declare_parameter("saved_map", false);
     instantaneous_ = declare_parameter("scan_is_instantaneous", false);
+    // sllidar publishes an upright lidar's rays last-measured first, with a positive
+    // time_increment (sllidar_ros2/README.md).
+    rays_reversed_ = declare_parameter("rays_reversed", false);
     odom_frame_ = declare_parameter("odom_frame", std::string("odom"));
     max_rate_ = declare_parameter("max_lidar_rate_rad_s", 0.75);
     if (!std::isfinite(max_rate_) || max_rate_ <= 0) {
@@ -164,8 +167,9 @@ private:
         if (!std::isfinite(range) || range < scan.range_min || range > scan.range_max) {
           rays.emplace_back(); continue;
         }
-        const double fraction = scan.ranges.size() > 1 ?
+        const double along = scan.ranges.size() > 1 ?
           static_cast<double>(i) / (scan.ranges.size() - 1) : 0;
+        const double fraction = rays_reversed_ ? 1 - along : along;
         tf2::Transform pose(first.getRotation().slerp(last.getRotation(), fraction),
           first.getOrigin().lerp(last.getOrigin(), fraction));
         const double angle = scan.angle_min + i * scan.angle_increment;
@@ -262,7 +266,7 @@ private:
   rclcpp::Subscription<dji_serial_bridge::msg::PanelDetectionArray>::SharedPtr camera_sub_;
   std::string odom_frame_, tf_error_;
   double max_rate_{}, height_{};
-  bool saved_map_{}, instantaneous_{};
+  bool saved_map_{}, instantaneous_{}, rays_reversed_{};
   lidar::Grid map_;
   lidar::Tracker tracker_;
   tf2_ros::Buffer buffer_;
