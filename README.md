@@ -1239,6 +1239,9 @@ For a longer parked check in another terminal (keep the real head centred):
 step prints its next command. For simulation add `--sim-time` to mapping,
 boot-pose, save, localize and convergence, and `real_hardware:=false` to
 mapping/localize. Timeouts use wall time even when simulation pauses.
+With `--sim-time` the workflow's own node uses the UDP-only DDS profile: over
+shared memory its `/clock` could fall behind `/scan` and reject a good scan as
+stale. The launched stack keeps its transport.
 
 The Oct 18 hardware lidar had variable beam count/angular increments; preflight
 rejects that stream. Hardware scan consistency remains unvalidated. On a failed
