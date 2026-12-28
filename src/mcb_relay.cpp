@@ -85,7 +85,8 @@ public:
     p.max_jump_m = declare_parameter("max_jump_m", 1.0);
     p.max_step_m = declare_parameter("max_step_m", 0.3);
     p.max_start_error_m = declare_parameter("max_start_error_m", 1.0);
-    p.recover_after_reboot = declare_parameter("recover_after_reboot", true);
+    p.recover_after_reboot = declare_parameter("recover_after_reboot", false);
+    p.max_reboot_error_m = declare_parameter("max_reboot_error_m", 0.5);
     p.reboot_coast_s = declare_parameter("reboot_coast_s", 0.0);
     if (!std::isfinite(p.reboot_coast_s) || p.reboot_coast_s < 0.0) {
       throw std::invalid_argument("reboot_coast_s must be finite and nonnegative");

@@ -402,6 +402,13 @@ TEST(AbsoluteRelocalizer, StartupRejectsWrongFieldBasinEvenWithSmallCovariance)
 
 namespace
 {
+Relocalizer::Params recovery_params()
+{
+  auto p = absolute_params();
+  p.recover_after_reboot = true;
+  return p;
+}
+
 // Drives the relay as the robot would: raw /odom at 100 Hz, map pose at 25 Hz.
 struct Drive
 {
@@ -409,7 +416,7 @@ struct Drive
   double t = 1.0, raw_x = 0.0, raw_y = 0.0;
   double map_x = -5.25, map_y = -3.0;  // truth, the red start
 
-  explicit Drive(Relocalizer::Params p = absolute_params())
+  explicit Drive(Relocalizer::Params p = recovery_params())
   : rel(p) {rel.set_start(-5.25, -3.0);}
 
   // Sends in this many seconds; the map pose reads truth plus (off_x, off_y).
@@ -456,14 +463,28 @@ TEST(McbReboot, AwayFromTheStartGetsItsPositionBack)
   EXPECT_NEAR(held->first, robot.map_x, 1e-6);
 }
 
-TEST(McbReboot, RecoveryIsOffWhenDisabled)
+TEST(McbReboot, RecoveryIsOffByDefault)
 {
-  auto p = absolute_params();
-  p.recover_after_reboot = false;
-  Drive robot(p);
+  Drive robot(absolute_params());
   ASSERT_GT(robot.run(3.7, 1.0), 0u);
   robot.reboot();
   EXPECT_EQ(robot.run(30.0), 0u);
+}
+
+TEST(McbReboot, OffLeavesOnlyTheTeamStartGate)
+{
+  Drive robot(absolute_params());
+  ASSERT_GT(robot.run(3.7, 1.0), 0u);
+  robot.raw_x += 3.0;  // pods catching up: the last held offset does not count either
+  robot.map_x += 3.0;
+  robot.rel.set_start(0.0, 0.0);
+  EXPECT_EQ(robot.run(5.0), 0u);
+  robot.rel.set_start(-5.25, -3.0);
+  robot.reboot();
+  EXPECT_EQ(robot.run(5.0), 0u);
+  robot.map_x = -5.25;  // back at the start
+  EXPECT_GT(robot.run(1.0), 0u);
+  EXPECT_NEAR(robot.sent_x, robot.map_x, 1e-6);
 }
 
 TEST(McbReboot, WrongFixAfterTheRebootIsRejected)
@@ -476,6 +497,19 @@ TEST(McbReboot, WrongFixAfterTheRebootIsRejected)
   EXPECT_GT(robot.run(1.0), 0u);  // recovers once the map pose does
 }
 
+TEST(McbReboot, FixHalfAMetreOffIsRejectedUntilItImproves)
+{
+  for (const double off : {0.91, 0.58}) {
+    Drive robot;
+    ASSERT_GT(robot.run(3.7, 1.0), 0u);
+    ASSERT_GT(robot.run(1.0), 0u);
+    robot.reboot();
+    EXPECT_EQ(robot.run(10.0, 0.0, off, 0.0), 0u) << off;
+    EXPECT_GT(robot.run(1.0, 0.0, 0.3, 0.0), 0u) << off;
+    EXPECT_NEAR(robot.sent_x, robot.map_x + 0.3, 1e-6);
+  }
+}
+
 TEST(McbReboot, WrongFirstFixIsStillRejectedWhateverTheOdometryDoes)
 {
   Drive robot;
@@ -486,7 +520,8 @@ TEST(McbReboot, WrongFirstFixIsStillRejectedWhateverTheOdometryDoes)
 
 TEST(McbReboot, CoastingWidensTheGateOnlyByTheLastSpeed)
 {
-  auto p = absolute_params();
+  auto p = recovery_params();
+  p.max_reboot_error_m = 1.0;
   p.reboot_coast_s = 0.5;
   Drive parked(p), moving(p), unwidened;
   ASSERT_GT(parked.run(3.7, 1.0), 0u);

@@ -263,7 +263,7 @@ def test_practice_team_reaches_the_relay(team):
 
 
 @pytest.mark.parametrize('arguments,recover', [
-    ({}, True), ({'recover_after_mcb_reboot': 'false'}, False)])
+    ({}, False), ({'recover_after_mcb_reboot': 'true'}, True)])
 def test_reboot_recovery_setting_reaches_the_relay(arguments, recover):
     assert _executable_parameters('mcb_relay', arguments)['recover_after_reboot'] is recover
 

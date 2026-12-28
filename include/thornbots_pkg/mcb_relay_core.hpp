@@ -61,7 +61,9 @@ public:
     double max_step_m = 0.3;
     double max_start_error_m = 1.0;
     // After a raw odometry reset, also accept a fix near the last accepted position.
-    bool recover_after_reboot = true;
+    // Off: the MCB also restarts its heading, which these gates do not check.
+    bool recover_after_reboot = false;
+    double max_reboot_error_m = 0.5;
     double reboot_coast_s = 0.0;  // extra radius: last speed x this
     double startup_span_s = 0.1;
     double startup_spread_m = 0.15;
@@ -104,7 +106,7 @@ private:
   {
     double same_x, same_y;  // raw kept its origin (pods caught up)
     double new_x, new_y;    // raw restarted where the robot was (MCB reboot)
-    double radius_m;        // allowed error of the second
+    double radius_m;        // allowed error of the second, widened for coasting
   };
   void reset_odom(const OdomSample & next);
   bool plausible_start(double offset_x, double offset_y) const;

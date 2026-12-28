@@ -926,9 +926,9 @@ A rejected >1 m jump requires a subsequent plausible pose or operator recovery;
 there is no automatic acceptance of a large new global origin.
 
 An MCB reboot restarts raw odometry at zero wherever the robot is, so away from the start
-the team-start prior rejects every correct fix. With `recover_after_reboot` (default true; `auto.launch.py`
-`recover_after_mcb_reboot`), a >1 m raw step after an accepted fix therefore also allows
-a first fix within 1.0 m of either
+the team-start prior rejects every correct fix. With `recover_after_reboot` (default false; `auto.launch.py`
+`recover_after_mcb_reboot`), a >1 m raw step after an accepted fix also allows
+a first fix within `max_reboot_error_m` (0.5 m) of either
 
 - the last held navigation position: raw odometry restarted there. `reboot_coast_s`
   (default 0) widens this by that many seconds of the last speed, for rolling while the
@@ -940,6 +940,24 @@ reset, only the team start counts, so a wrong first fix is rejected as before. A
 restarts together with the MCB has no last position and also needs the team start. A
 reboot within 1 m of raw zero is not seen as a reset; normal corrections handle it unless
 the offset error exceeds the 1.0 m jump gate.
+
+**It is off because an MCB reboot loses the heading and nothing restores it.** The MCB zeroes its
+IMU yaw at boot and assumes the head faces +y. If the head faced anywhere else, POSE yaw, the
+pod axes and the drive axes are all turned from the field by that angle. RELOCALIZE corrects only
+position, and the first one lets auto-drive move, so the robot can drive the wrong way. With
+recovery off it stays parked, unless it rebooted near enough to its start to pass the start gate.
+The simulator feeds true yaw through a reboot, so its runs do not show this.
+
+Before turning it on:
+
+1. Heading must be restored or checked after a reboot, before the first RELOCALIZE.
+2. The reboot-heading check in [ROBOT_TESTS](../docs/ROBOT_TESTS.md#parked-localization) must pass
+   on the robot, including an MCB-only reset: a full power cycle also restarts the Jetson, which
+   leaves the relay no last position to recover from.
+3. Operators must know its limit: recovery never expires and cannot tell that the robot was carried
+   while the MCB was down. A robot put back at its start while AMCL still reported the old spot
+   resumed 3.7 m wrong. A time limit would not help, since that fix is accepted about 0.1 s after
+   odometry returns. Restart localization after moving a robot by hand.
 
 This recovers a parked robot, not reliably a moving one. A silent MCB leaves the EKF
 coasting on its last velocity, and the raw step reaches rf2o as a false motion prior, so

@@ -28,7 +28,7 @@ void Relocalizer::reset_odom(const OdomSample & next)
   } else if (last_sent_t_) {
     recovery_ = Recovery{sent_offset_x_, sent_offset_y_,
       last.x + sent_offset_x_ - next.x, last.y + sent_offset_y_ - next.y,
-      p_.max_start_error_m + p_.reboot_coast_s * std::hypot(last.vx, last.vy)};
+      p_.max_reboot_error_m + p_.reboot_coast_s * std::hypot(last.vx, last.vy)};
   } else if (recovery_) {  // reset again before a fix was accepted
     recovery_->new_x += last.x - next.x;
     recovery_->new_y += last.y - next.y;
@@ -48,7 +48,7 @@ bool Relocalizer::plausible_start(double offset_x, double offset_y) const
       return std::hypot(offset_x - x, offset_y - y) <= radius;
     };
   return (start_ && within(start_->first, start_->second, p_.max_start_error_m)) ||
-         (recovery_ && (within(recovery_->same_x, recovery_->same_y, p_.max_start_error_m) ||
+         (recovery_ && (within(recovery_->same_x, recovery_->same_y, p_.max_reboot_error_m) ||
          within(recovery_->new_x, recovery_->new_y, recovery_->radius_m)));
 }
 

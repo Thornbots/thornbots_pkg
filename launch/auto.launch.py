@@ -753,10 +753,11 @@ def generate_launch_description():
                               description='Practice team without referee, for navigation '
                               'and the idle look; '
                               'never bypasses the AMCL referee gate.'),
-        DeclareLaunchArgument('recover_after_mcb_reboot', default_value='true',
+        DeclareLaunchArgument('recover_after_mcb_reboot', default_value='false',
                               choices=['true', 'false'],
                               description='mcb_relay resumes corrections near the last accepted '
-                              'position when raw odometry restarts mid-match. See README.md.'),
+                              'position when raw odometry restarts mid-match. Off: an MCB '
+                              'reboot also loses the heading. See README.md.'),
         DeclareLaunchArgument('dead_odom_std', default_value='0.0',
                               description='/odom 1-sigma (m, m/s) while the MCB reports its pods '
                               'dead (odom_status 2); 0 keeps the normal 1 cm. See README.md.'),
