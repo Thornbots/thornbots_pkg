@@ -992,13 +992,14 @@ throttled warning, because a live map contains the robots too.
   robots at head height, where our own head is 0.19-0.39 m wide.
 - **Tracks**: nearest-neighbour association within 0.65 m and an alpha-beta
   filter. A track without returns coasts for 0.5 s, holds still and expires after 4 s,
-  which outlasts a look: our own [blind sector](#lidar_self_filter) covers the camera's
+  or, once checked, when that check does. Both outlast a look: our own [blind sector](#lidar_self_filter) covers the camera's
   view, so the lidar never sees what the camera looks at. Position is the centroid of the
   visible surface, not the chassis centre. Ids change after expiry.
 - **Smear**: a sweep during which the lidar turned further than
   `max_lidar_rate_rad_s` (0.75, above the 0.5 rad/s idle look) allows is skipped; held
   tracks are still published, predicted to the scan. Points are deskewed across the
-  sweep, except in simulation, where Gazebo captures every ray at the stamp.
+  sweep in measured order, which `sllidar` [publishes reversed](../sllidar_ros2/README.md)
+  unless `lidar_inverted`, except in simulation, where Gazebo captures every ray at the stamp.
 - **Time**: every lookup is at capture time. A scan waits up to 0.5 s for its TF.
 
 Labels come from the camera, so a track is only ever as identified as the

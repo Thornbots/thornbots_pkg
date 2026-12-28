@@ -32,6 +32,13 @@ Point predict(const Track & t, double stamp, double coast_s)
   const double dt = std::min(stamp - t.stamp, coast_s);
   return {t.position.x + t.velocity.x * dt, t.position.y + t.velocity.y * dt};
 }
+// A checked track outlives keep_s until its check does: our blind sector can hide it for
+// the whole look and return, and a new id would be looked at again.
+bool gone(const Track & t, double stamp, double keep_s)
+{
+  return stamp - t.last_return > keep_s &&
+         !(t.label == Label::CheckedEmpty && stamp <= t.label_until);
+}
 void expire_check(Track & t, double stamp)
 {
   if (t.label == Label::CheckedEmpty && stamp > t.label_until) {
@@ -63,6 +70,7 @@ bool sweep_is_still(
 bool Grid::valid() const
 {
   return width > 0 && height > 0 && std::isfinite(resolution) && resolution > 0 &&
+         std::isfinite(x) && std::isfinite(y) && std::isfinite(yaw) &&
          cells.size() == static_cast<size_t>(width) * height;
 }
 bool Grid::obstacle(Point p, double margin) const
@@ -114,7 +122,7 @@ std::vector<Track> Tracker::update(
     clusters.erase(clusters.begin());
   }
   tracks_.erase(std::remove_if(tracks_.begin(), tracks_.end(), [&](const Track & t) {
-      return stamp - t.last_return > parameters_.keep_s;
+      return gone(t, stamp, parameters_.keep_s);
     }), tracks_.end());
   struct Candidate
   {
@@ -180,7 +188,7 @@ std::vector<Track> Tracker::snapshot(double stamp) const
 {
   std::vector<Track> result;
   for (auto t : tracks_) {
-    if (stamp - t.last_return > parameters_.keep_s) {continue;}
+    if (gone(t, stamp, parameters_.keep_s)) {continue;}
     t.position = predict(t, stamp, parameters_.coast_s);
     if (stamp - t.stamp > parameters_.coast_s) {t.velocity = {};}
     t.stamp = stamp;

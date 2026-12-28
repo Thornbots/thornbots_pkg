@@ -49,6 +49,8 @@ TEST(LidarTracker, MapAndCellExtent)
   EXPECT_TRUE(map.obstacle({2.95, 2.34}, 0.25));
   EXPECT_TRUE(map.obstacle({11, 11}, 0.25));
   EXPECT_TRUE(Tracker().update(0, head(3), {}).empty());
+  map.yaw = std::nan("");  // an all-zero origin quaternion
+  EXPECT_FALSE(map.valid());
 }
 TEST(LidarTracker, MarginRejectsNearWallButKeepsRobot)
 {
@@ -107,6 +109,22 @@ TEST(LidarTracker, ALookThroughTheBlindSectorStillChecksTheTrack)
   }
   ASSERT_EQ(tracker.snapshot(3.8).size(), 1U);
   EXPECT_EQ(tracker.snapshot(3.8)[0].label, Label::CheckedEmpty);
+}
+TEST(LidarTracker, ACheckOutlivesTheBlindSectorOnTheWayBack)
+{
+  Tracker tracker; auto map = field();
+  const auto id = tracker.update(0, head(3), map)[0].id;
+  tracker.camera(0, {0, 2}, 0, std::nullopt);
+  tracker.camera(0.7, {0, 2}, 0, std::nullopt);
+  // Hidden for longer than keep_s, then seen again: not worth another look yet.
+  for (int i = 8; i <= 60; ++i) {tracker.update(i * 0.1, {}, map);}
+  const auto tracks = tracker.update(6.1, head(3), map);
+  ASSERT_EQ(tracks.size(), 1U);
+  EXPECT_EQ(tracks[0].id, id);
+  EXPECT_EQ(tracks[0].label, Label::CheckedEmpty);
+  // Never seen again: gone with the check.
+  EXPECT_EQ(tracker.snapshot(10.6).size(), 1U);
+  EXPECT_TRUE(tracker.snapshot(10.8).empty());
 }
 TEST(LidarTracker, ALookNeedsBearingAndRange)
 {

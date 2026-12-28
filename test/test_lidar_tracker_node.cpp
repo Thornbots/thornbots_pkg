@@ -48,10 +48,11 @@ protected:
   static void SetUpTestSuite() {rclcpp::init(0, nullptr);}
   static void TearDownTestSuite() {rclcpp::shutdown();}
 
-  void start(bool saved_map)
+  void start(bool saved_map, bool rolling = false)
   {
     tracker = thornbots_pkg::make_lidar_tracker(rclcpp::NodeOptions().parameter_overrides(
-        {{"saved_map", saved_map}, {"scan_is_instantaneous", true}}));
+        {{"saved_map", saved_map}, {"scan_is_instantaneous", !rolling},
+          {"rays_reversed", rolling}}));
     io = std::make_shared<rclcpp::Node>("rig");
     dynamic = std::make_unique<tf2_ros::TransformBroadcaster>(io);
     fixed = std::make_unique<tf2_ros::StaticTransformBroadcaster>(io);
@@ -166,6 +167,36 @@ TEST_F(Rig, ALookWithoutATargetChecksTheTrack)
   ASSERT_TRUE(latest);
   ASSERT_EQ(latest->tracks.size(), 1u);
   EXPECT_EQ(latest->tracks[0].label, LidarTrack::CHECKED_EMPTY);
+}
+
+TEST_F(Rig, ReversedRaysAreDeskewedInMeasuredOrder)
+{
+  start(true, true);
+  // We drive at 2 m/s in +x through the 0.1 s sweep. The robot behind is in the first
+  // published rays, so sllidar measured it last, 2 m behind where the sweep ended.
+  const auto begin = io->now();
+  auto pose = link("map", "odom");
+  for (const double t : {0.0, 0.15}) {
+    pose.header.stamp = begin + rclcpp::Duration::from_seconds(t);
+    pose.transform.translation.x = 2 * t;
+    dynamic->sendTransform(pose);
+  }
+  spin(0.05);
+  sensor_msgs::msg::LaserScan s;
+  s.header.stamp = begin;
+  s.header.frame_id = "lidar";
+  s.angle_min = -M_PI;
+  s.angle_increment = 2 * M_PI / 360;
+  s.time_increment = 0.1 / 359;
+  s.range_min = 0.05F;
+  s.range_max = 12.0F;
+  s.ranges.assign(360, std::numeric_limits<float>::infinity());
+  for (int i = 0; i <= 6; ++i) {s.ranges[i] = 2.0F;}
+  scan->publish(s);
+  spin(0.2);
+  ASSERT_TRUE(latest);
+  ASSERT_EQ(latest->tracks.size(), 1u);
+  EXPECT_NEAR(latest->tracks[0].position.x, 3.2, 0.03);
 }
 
 TEST_F(Rig, WithoutASavedMapThereAreNoTracks)
