@@ -32,7 +32,10 @@ topics shown above. `auto.launch.py` starts the relay with
 `real_hardware:=true`; sim's `mcb_*` launches also start it explicitly. It
 also starts `waypoint_nav` with `real_hardware:=true` unless
 `enable_waypoint_nav:=false`; `nav_route:=square` selects its off-field
-[test square](../nav_pkg/README.md#square-test-route). The MCB follows its
+[test square](../nav_pkg/README.md#square-test-route). `nav_planner:=nav2` (default `fixed`)
+also starts `nav2_planner_host` and drives between the ends of the route on
+[Nav2 plans](../nav_pkg/README.md#nav2-planner); it needs `localization_mode:=amcl`, or `slam`
+with `load_map:=true`. The MCB follows its
 NAV_GOALs only with the remote's right switch up.
 `point_to_cv_target` runs in both modes because
 `/cv/target` idle looks also feed sim's `cv_head_aim`. The CV nodes each have an enable
@@ -71,6 +74,7 @@ On hardware, `auto.launch.py` handles a node that exits, for any reason, by itse
 | `sllidar_node` | restarted after 2 s, without limit | It exits on purpose while scanning will not start, for example with the lidar unplugged |
 | `waypoint_nav`, `nav_route:=pipes` | restarted after 2 s, at most 100 times | It [joins the route](../nav_pkg/README.md#restarting-mid-game) where the robot is. Off the route it sends no goal and logs `NO NAV_GOAL`; the MCB holds the last goal |
 | `waypoint_nav`, `nav_route:=square` | left dead | A new process would start a new square at the robot's current position |
+| `nav2_planner_host` (`nav_planner:=nav2` only) | restarted after 2 s, at most 100 times | `waypoint_nav` finishes the plan it has. If it needs another one meanwhile, it drives the [fixed route](../nav_pkg/README.md#nav2-planner) |
 | `mmm` | left dead | A new process would acknowledge a save for a session it no longer has. Restart the stack and map again |
 
 None of these ends the launch: a stack restart also drops detection and
