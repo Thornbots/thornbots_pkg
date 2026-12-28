@@ -13,6 +13,7 @@ import importlib.machinery
 import importlib.util
 import json
 import math
+import sys
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -260,6 +261,32 @@ def test_variable_lidar_count_and_angles_are_rejected():
     changed.angle_increment *= 1.01
     with pytest.raises(ValueError, match='beam count'):
         workflow.scan_geometry(changed)
+
+
+@pytest.mark.parametrize('stamps, reason', [
+    ([100.3], r'age=-0\.300 s .*step=none, stamp=100\.300, clock=100\.000, accepted=0'),
+    ([69.0], r'age=31\.000 s .*step=none'),
+    ([99.9, 99.9], r'age=0\.100 s .*step=0\.000 s, .*accepted=1'),
+])
+def test_preflight_rejection_reports_the_failing_values(monkeypatch, stamps, reason):
+    for name in ('sensor_msgs', 'sensor_msgs.msg', 'rclpy', 'rclpy.qos'):
+        monkeypatch.setitem(sys.modules, name, NS(LaserScan=None, qos_profile_sensor_data=None))
+    receive = []
+
+    def deliver(predicate, timeout):
+        for stamp in stamps:
+            message = scan()
+            seconds, fraction = divmod(round(stamp * 1000), 1000)
+            message.header = NS(stamp=NS(sec=seconds, nanosec=fraction * 10**6))
+            receive[0](message)
+
+    node = NS(
+        create_subscription=lambda kind, topic, callback, qos: receive.append(callback),
+        destroy_subscription=lambda sub: None,
+        get_clock=lambda: NS(now=lambda: NS(nanoseconds=100 * 10**9)),
+    )
+    with pytest.raises(ValueError, match='stale or non-increasing: ' + reason):
+        workflow.preflight(NS(node=node, wait=deliver), NS(max_age=30.0, timeout=1.0))
 
 
 def pose(covariance=None, x=1.0, yaw=0.0):
