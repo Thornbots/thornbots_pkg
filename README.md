@@ -17,6 +17,7 @@ localization backends are in
 | `pose_translator` | `/dji_serial_bridge/pose` | `/odom` (raw wheel odom), `/joint_states`. No TF. |
 | `odom_tf_broadcaster` | `/odom`, `/localization/odom` | raw `odom->root` and fused `nav_odom->odom` TF |
 | `lidar_self_filter` | `/scan_raw` | `/scan`, head blind sector blanked |
+| `lidar_tracker` (off by default) | `/scan`, `/map`, `/cv/target_state`, `/cv/panel_detections`, TF | `/lidar/tracks` (robot tracks, `map` frame), `/lidar/markers` (rviz) |
 | `match_wifi_guard` | `/dji_serial_bridge/ref_sys` | opt-in host Wi-Fi disconnect request |
 | `mmm` | PING, `/scan`, `/odom`, `/joint_states`, referee team, `map->root` TF | PING, SLAM reset and localization save service; opt-in host shutdown request |
 | `mcb_relay` | `/localization/map_odom` (mapping/none: `/localization/odom`), `/odom`, `/cv/target`, `/cv/target_state` | `dji_serial_bridge_node`'s `~/relocalize`, `~/cv_target`, `~/target_state`, `/mcb/navigation_odom`; sets `type_c_based_patrol` on both |
@@ -67,7 +68,7 @@ On hardware, `auto.launch.py` handles a node that exits, for any reason, by itse
 
 | Node | On exit | Why |
 | --- | --- | --- |
-| `dji_serial_bridge`, `mcb_relay`, `pose_translator`, `odom_tf_broadcaster`, `robot_state_publisher`, `lidar_self_filter`, `target_selector`, `target_tracker`, `target_manager`, `point_to_cv_target`, `match_wifi_guard` | restarted after 2 s, at most 100 times per launch, then left dead | Each rebuilds its state from live input. A permanent fault costs one process start every 2 s for a few minutes and leaves the other nodes alone. The cap bounds the shared memory that killed nodes leave behind (about 0.5 MB each) |
+| `dji_serial_bridge`, `mcb_relay`, `pose_translator`, `odom_tf_broadcaster`, `robot_state_publisher`, `lidar_self_filter`, `lidar_tracker`, `target_selector`, `target_tracker`, `target_manager`, `point_to_cv_target`, `match_wifi_guard` | restarted after 2 s, at most 100 times per launch, then left dead | Each rebuilds its state from live input. A permanent fault costs one process start every 2 s for a few minutes and leaves the other nodes alone. The cap bounds the shared memory that killed nodes leave behind (about 0.5 MB each) |
 | `sllidar_node` | restarted after 2 s, without limit | It exits on purpose while scanning will not start, for example with the lidar unplugged |
 | `waypoint_nav`, `nav_route:=pipes` | restarted after 2 s, at most 100 times | It [joins the route](../nav_pkg/README.md#restarting-mid-game) where the robot is. Off the route it sends no goal and logs `NO NAV_GOAL`; the MCB holds the last goal |
 | `waypoint_nav`, `nav_route:=square` | left dead | A new process would start a new square at the robot's current position |
@@ -972,6 +973,41 @@ transient-local, so a lockstep reader that matched after a scan still receives i
 The filter compares scan-frame angles without TF. Negative bounds and sectors
 crossing scan zero are supported. Keep the simulated sensor mount and robot
 TF consistent when overriding the mount; sim uses this same filter.
+
+### lidar_tracker
+
+Tracks other robots all around us from `/scan`, for viewing in rviz or Foxglove.
+It commands nothing. Start it with `enable_lidar_tracker:=true` on
+`auto.launch.py` (default false). It needs a saved map (`localization_mode:=amcl`,
+or `slam` with `load_map:=true`); otherwise it publishes an empty array and a
+throttled warning, because a live map contains the robots too.
+
+- **Map rejection**: a return within `lidar_obstacle_margin_m` (0.25 m) of an
+  occupied cell, in unknown space or off the map is dropped. Localization has to be
+  right to within the margin: beyond it walls become false tracks. A robot that
+  close to a wall is not tracked.
+- **Clusters**: neighbouring returns 0.10-0.45 m wide. A smaller cluster within
+  0.4 m of a larger one is a fragment of the same robot. The scan plane cuts
+  robots at head height, where our own head is 0.19-0.39 m wide.
+- **Tracks**: nearest-neighbour association within 0.65 m and an alpha-beta
+  filter. A track without returns coasts for 0.5 s, holds still and expires after 4 s,
+  which outlasts a look: our own [blind sector](#lidar_self_filter) covers the camera's
+  view, so the lidar never sees what the camera looks at. Position is the centroid of the
+  visible surface, not the chassis centre. Ids change after expiry.
+- **Smear**: a sweep during which the lidar turned further than
+  `max_lidar_rate_rad_s` (0.75, above the 0.5 rad/s idle look) allows is skipped; held
+  tracks are still published, predicted to the scan. Points are deskewed across the
+  sweep, except in simulation, where Gazebo captures every ray at the stamp.
+- **Time**: every lookup is at capture time. A scan waits up to 0.5 s for its TF.
+
+Labels come from the camera, so a track is only ever as identified as the
+detector made it:
+
+| Label | Marker | Meaning |
+| --- | --- | --- |
+| `UNCHECKED` | yellow | The camera has not looked, or that look expired |
+| `ENEMY` | red | Within 0.65 m of the assigned `TargetState`. Kept until the track expires or a look finds no enemy |
+| `CHECKED_EMPTY` | blue | In view (0.35 rad of the camera axis, within 8 m) for 0.6 s of live camera frames with no target assigned. Lasts 10 s. A teammate, an obstacle missing from the map, or an enemy hidden from the camera |
 
 ### point_to_cv_target
 
