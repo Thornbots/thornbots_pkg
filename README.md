@@ -74,7 +74,7 @@ On hardware, `auto.launch.py` handles a node that exits, for any reason, by itse
 | `sllidar_node` | restarted after 2 s, without limit | It exits on purpose while scanning will not start, for example with the lidar unplugged |
 | `waypoint_nav`, `nav_route:=pipes` | restarted after 2 s, at most 100 times | It [joins the route](../nav_pkg/README.md#restarting-mid-game) where the robot is. Off the route it sends no goal and logs `NO NAV_GOAL`; the MCB holds the last goal |
 | `waypoint_nav`, `nav_route:=square` | left dead | A new process would start a new square at the robot's current position |
-| `nav2_planner_host` (`nav_planner:=nav2` only) | restarted after 2 s, at most 100 times | `waypoint_nav` finishes the plan it has. If it needs another one meanwhile, it drives the [fixed route](../nav_pkg/README.md#nav2-planner) |
+| `nav2_planner_host` (`nav_planner:=nav2` only) | restarted after 2 s, at most 100 times | `waypoint_nav` finishes the plan it has. If it needs another one meanwhile, it drives the fixed route, or [holds position](../nav_pkg/README.md#nav2-planner) where that is blocked |
 | `mmm` | left dead | A new process would acknowledge a save for a session it no longer has. Restart the stack and map again |
 
 None of these ends the launch: a stack restart also drops detection and
