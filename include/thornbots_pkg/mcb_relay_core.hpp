@@ -62,7 +62,7 @@ public:
     double max_start_error_m = 1.0;
     // After a raw odometry reset, also accept a fix near the last accepted position.
     bool recover_after_reboot = true;
-    double reboot_coast_s = 0.5;  // extra radius: last speed x this, unmeasured
+    double reboot_coast_s = 0.0;  // extra radius: last speed x this
     double startup_span_s = 0.1;
     double startup_spread_m = 0.15;
     double refresh_s = 1.0;

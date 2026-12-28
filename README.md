@@ -445,7 +445,8 @@ While the pods are unreadable the firmware holds its last `x/y/vel` and sends
 position and velocity stddev for those samples only, so a large value such as 10 leaves the
 EKF on rf2o. Values, stamps and joints pass through unchanged. Codes 1 and 3 carry live
 drivetrain odometry and keep the normal covariance. rf2o reads `/odom` motion as its
-scan-match prior and ignores covariance, so this does not stop it using frozen motion.
+scan-match prior and ignores covariance, so this does not stop it using frozen motion, or
+the raw step when the pods catch up.
 
 The adapter does not transform `/odom` yaw through EKF-derived TF. Its fused
 navigation pose is `nav_odom`; it does not replace raw `/odom` or
@@ -922,13 +923,13 @@ A rejected >1 m jump requires a subsequent plausible pose or operator recovery;
 there is no automatic acceptance of a large new global origin.
 
 An MCB reboot restarts raw odometry at zero wherever the robot is, so away from the start
-the team-start prior rejects every correct fix. The map pose does not use raw position and
-stays right. With `recover_after_reboot` (default true; `auto.launch.py`
+the team-start prior rejects every correct fix. With `recover_after_reboot` (default true; `auto.launch.py`
 `recover_after_mcb_reboot`), a >1 m raw step after an accepted fix therefore also allows
 a first fix within 1.0 m of either
 
-- the last held navigation position, plus `reboot_coast_s` (0.5 s, unmeasured) times the
-  last speed for rolling while the MCB was down: raw odometry restarted there; or
+- the last held navigation position: raw odometry restarted there. `reboot_coast_s`
+  (default 0) widens this by that many seconds of the last speed, for rolling while the
+  MCB was down; or
 - the last held offset: raw odometry kept its origin, as when frozen pods catch up.
 
 Every other startup gate still applies. Before the first accepted fix, and after a clock
@@ -936,6 +937,12 @@ reset, only the team start counts, so a wrong first fix is rejected as before. A
 restarts together with the MCB has no last position and also needs the team start. A
 reboot within 1 m of raw zero is not seen as a reset; normal corrections handle it unless
 the offset error exceeds the 1.0 m jump gate.
+
+This recovers a parked robot, not reliably a moving one. A silent MCB leaves the EKF
+coasting on its last velocity, and the raw step reaches rf2o as a false motion prior, so
+navigation jumps by metres and AMCL must pull the map pose back. In simulation the map was
+still 2 to 3 m wrong 10 s after a reboot at 2 m/s, which is why `reboot_coast_s` is 0:
+no fix is safer than one that wrong.
 
 `explicit_team` (`seed_explicit_team`) sets the team start without a referee, until a
 REF_SYS with a nonzero robot ID arrives. It opens only this gate: AMCL and saved-map SLAM

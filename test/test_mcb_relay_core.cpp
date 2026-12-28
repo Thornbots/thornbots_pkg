@@ -486,7 +486,9 @@ TEST(McbReboot, WrongFirstFixIsStillRejectedWhateverTheOdometryDoes)
 
 TEST(McbReboot, CoastingWidensTheGateOnlyByTheLastSpeed)
 {
-  Drive parked, moving;
+  auto p = absolute_params();
+  p.reboot_coast_s = 0.5;
+  Drive parked(p), moving(p), unwidened;
   ASSERT_GT(parked.run(3.7, 1.0), 0u);
   ASSERT_GT(parked.run(1.0), 0u);
   parked.reboot(4.0, 1.5);
@@ -494,6 +496,9 @@ TEST(McbReboot, CoastingWidensTheGateOnlyByTheLastSpeed)
   ASSERT_GT(moving.run(2.0, 2.0), 0u);
   moving.reboot(4.0, 1.5);  // 2 m/s x 0.5 s on top of 1.0 m
   EXPECT_GT(moving.run(5.0), 0u);
+  ASSERT_GT(unwidened.run(2.0, 2.0), 0u);
+  unwidened.reboot(4.0, 1.5);
+  EXPECT_EQ(unwidened.run(5.0), 0u);  // the default
 }
 
 TEST(McbReboot, SurvivesRepeatedRebootsAndThePicoKeepingItsCount)
