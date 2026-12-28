@@ -443,7 +443,10 @@ While the pods are unreadable the firmware holds its last `x/y/vel` and sends
 [`odom_status`](../ros2_dji_serial_bridge/UART_PROTOCOL.md#pose-id2--chassis-pose-and-gimbal-angles)
 2. `dead_odom_std` (default 0: keep 1 cm; also an `auto.launch.py` argument) sets the xy
 position and velocity stddev for those samples only, so a large value such as 10 leaves the
-EKF on rf2o. Values, stamps and joints pass through unchanged. Codes 1 and 3 carry live
+EKF on rf2o. Keep it at 0 until rf2o's prior is fixed: in six simulated 6 s freezes per
+setting, 10 cut the peak navigation error during the freeze from about 0.18 m to 0.09-0.13 m,
+but no run had correct fixes again 11 s after the pods caught up, against four of six at 0.
+Values, stamps and joints pass through unchanged. Codes 1 and 3 carry live
 drivetrain odometry and keep the normal covariance. rf2o reads `/odom` motion as its
 scan-match prior and ignores covariance, so this does not stop it using frozen motion, or
 the raw step when the pods catch up.
@@ -940,9 +943,9 @@ the offset error exceeds the 1.0 m jump gate.
 
 This recovers a parked robot, not reliably a moving one. A silent MCB leaves the EKF
 coasting on its last velocity, and the raw step reaches rf2o as a false motion prior, so
-navigation jumps by metres and AMCL must pull the map pose back. In simulation the map was
-still 2 to 3 m wrong 10 s after a reboot at 2 m/s, which is why `reboot_coast_s` is 0:
-no fix is safer than one that wrong.
+navigation jumps by metres and AMCL must pull the map pose back. In simulation the map
+was 0.2 to 2.7 m wrong 4 to 10 s after the MCB returned from a reboot at 2 m/s, at least
+2 m in five of six runs. That is why `reboot_coast_s` is 0: no fix is safer than one that wrong.
 
 `explicit_team` (`seed_explicit_team`) sets the team start without a referee, until a
 REF_SYS with a nonzero robot ID arrives. It opens only this gate: AMCL and saved-map SLAM
