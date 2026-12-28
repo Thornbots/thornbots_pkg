@@ -438,6 +438,15 @@ position and velocity, everything else zero. It has to be non-zero so the
 navigation EKF can weight `/scan_odom` (rf2o) against the raw POSE input.
 Unset fields (z, roll, pitch, yaw) stay 0; `odom0_config` in `ekf.yaml`
 fuses the adapter's explicit fixed navigation heading and excludes raw position.
+
+While the pods are unreadable the firmware holds its last `x/y/vel` and sends
+[`odom_status`](../ros2_dji_serial_bridge/UART_PROTOCOL.md#pose-id2--chassis-pose-and-gimbal-angles)
+2. `dead_odom_std` (default 0: keep 1 cm; also an `auto.launch.py` argument) sets the xy
+position and velocity stddev for those samples only, so a large value such as 10 leaves the
+EKF on rf2o. Values, stamps and joints pass through unchanged. Codes 1 and 3 carry live
+drivetrain odometry and keep the normal covariance. rf2o reads `/odom` motion as its
+scan-match prior and ignores covariance, so this does not stop it using frozen motion.
+
 The adapter does not transform `/odom` yaw through EKF-derived TF. Its fused
 navigation pose is `nav_odom`; it does not replace raw `/odom` or
 `odom->root`.

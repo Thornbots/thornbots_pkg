@@ -604,6 +604,8 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': use_sim_time,
             'odom_frame': LaunchConfiguration('aim_frame'),
+            'dead_odom_std': ParameterValue(
+                LaunchConfiguration('dead_odom_std'), value_type=float),
         }],
         additional_env=udp_env,
         **respawn,
@@ -755,6 +757,9 @@ def generate_launch_description():
                               choices=['true', 'false'],
                               description='mcb_relay resumes corrections near the last accepted '
                               'position when raw odometry restarts mid-match. See README.md.'),
+        DeclareLaunchArgument('dead_odom_std', default_value='0.0',
+                              description='/odom 1-sigma (m, m/s) while the MCB reports its pods '
+                              'dead (odom_status 2); 0 keeps the normal 1 cm. See README.md.'),
         DeclareLaunchArgument(
             'allow_latest_tf', default_value='true', choices=['true', 'false'],
             description='point_to_cv_target takes the newest TF when true (the robot). '

@@ -14,9 +14,12 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "rcl/time.h"
@@ -134,4 +137,47 @@ TEST_F(PoseTranslatorTest, KeepsPoseVelocityJointsFramesAndCovariance)
   }
   EXPECT_EQ(node->joints->name, (std::vector<std::string>{"chassis_yaw", "headlink", "headpitch"}));
   EXPECT_EQ(node->joints->position, (std::vector<double>{0.25, -0.5, 0.125}));
+}
+
+TEST_F(PoseTranslatorTest, DeadOdometryKeepsTodaysCovarianceByDefault)
+{
+  RobotPose pose;
+  pose.odom_status = RobotPose::ODOM_I2C_DEAD;
+  node->pose_callback(pose);
+  ASSERT_TRUE(node->odom.has_value());
+  EXPECT_DOUBLE_EQ(node->odom->twist.covariance[0], 0.0001);
+}
+
+TEST_F(PoseTranslatorTest, DeadOdometryIsInflatedOnlyWhileTheStatusSaysSo)
+{
+  rclcpp::NodeOptions options;
+  options.append_parameter_override("dead_odom_std", 10.0);
+  Probe probe(options);
+  RobotPose pose;
+  pose.vel_x = 2.0;
+  for (const auto & [status, variance] : std::vector<std::pair<uint8_t, double>>{
+      {RobotPose::ODOM_PODS, 0.0001}, {RobotPose::ODOM_I2C_DEAD, 100.0},
+      {RobotPose::ODOM_DRIVETRAIN, 0.0001}, {RobotPose::ODOM_I2C_DEAD_DRIVETRAIN, 0.0001},
+      {RobotPose::ODOM_I2C_DEAD, 100.0}, {RobotPose::ODOM_PODS, 0.0001}})
+  {
+    pose.odom_status = status;
+    probe.pose_callback(pose);
+    ASSERT_TRUE(probe.odom.has_value());
+    for (std::size_t i = 0; i < 36; ++i) {
+      const double expected = (i == 0 || i == 7) ? variance : 0.0;
+      EXPECT_DOUBLE_EQ(probe.odom->pose.covariance[i], expected) << int{status} << " " << i;
+      EXPECT_DOUBLE_EQ(probe.odom->twist.covariance[i], expected) << int{status} << " " << i;
+    }
+    EXPECT_DOUBLE_EQ(probe.odom->twist.twist.linear.x, 2.0);  // values pass through
+    EXPECT_EQ(probe.joints->position.size(), 3u);
+  }
+}
+
+TEST_F(PoseTranslatorTest, RejectsAnUnusableDeadOdometryStd)
+{
+  for (double bad : {-1.0, static_cast<double>(NAN), static_cast<double>(INFINITY)}) {
+    rclcpp::NodeOptions options;
+    options.append_parameter_override("dead_odom_std", bad);
+    EXPECT_THROW(Probe{options}, std::invalid_argument) << bad;
+  }
 }
