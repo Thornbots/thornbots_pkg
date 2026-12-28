@@ -803,3 +803,38 @@ TEST(ArmorTracker, NoNormalIsTodaysBehaviour)
   EXPECT_EQ(a.best().last_normal, tp::NormalResult::None);
   EXPECT_EQ(a.best().n_normal_rejected, 0);
 }
+
+TEST(ArmorTracker, StepClampsRadiusAfterTheFacingUpdateNotOnlyBeforeIt)
+{
+  // ROADMAP G.1: step() runs update() (which clamps r) and then update_facing(); the facing
+  // gain moves the correlated radius again. Pose a state where that second move alone
+  // would carry r below r_min, and check step()'s final radius is still clamped.
+  tp::ArmorEKF ekf(Vector3d(2.7, 0.0, 0.3), CAMERA, 0.0, iso(1e-4), ekf_params());
+  ekf.state[YAW] -= 0.6;  // panel yaw well off the camera bearing: a large facing residual
+  ekf.state[R] = ekf.p.r_min + 0.002;
+  ekf.P.setIdentity();
+  ekf.P *= 1e-4;
+  ekf.P(YAW, YAW) = 0.25;
+  ekf.P(R, R) = 0.0025;
+  ekf.P(R, YAW) = ekf.P(YAW, R) = -0.02;  // corr -0.8: positive yaw residual shrinks r
+  const Vector3d measured = tp::panel_positions(ekf.state, ekf.other_r())[0].pos;
+  constexpr double FACING_STD = 0.3;
+
+  // Replay step()'s first half by hand: the position update, then the unclamped facing gain.
+  tp::ArmorEKF manual = ekf;
+  manual.update(measured, iso(0.05 * 0.05));
+  ASSERT_GE(manual.state[R], manual.p.r_min);
+  const Vector3d panel = manual.state.segment<3>(POS) +
+    manual.state[R] * Vector3d(std::cos(manual.state[YAW]), std::sin(manual.state[YAW]), 0.0);
+  const double bearing = std::atan2(CAMERA.y() - panel.y(), CAMERA.x() - panel.x());
+  const double y = wrap(bearing - manual.state[YAW]);
+  const double raw_r = manual.state[R] +
+    manual.P(R, YAW) / (manual.P(YAW, YAW) + FACING_STD * FACING_STD) * y;
+  EXPECT_LT(raw_r, manual.p.r_min) << "the facing gain alone would leave r below the clamp";
+
+  ASSERT_EQ(ekf.step(measured, CAMERA, 0.0, iso(0.05 * 0.05), 16.3, 3, FACING_STD),
+    tp::StepResult::Update);
+  EXPECT_DOUBLE_EQ(ekf.state[R], ekf.p.r_min) << "step() re-clamps after update_facing()";
+  manual.update_facing(CAMERA, FACING_STD);
+  EXPECT_EQ(ekf.state, manual.state) << "step() is update() then update_facing()";
+}
