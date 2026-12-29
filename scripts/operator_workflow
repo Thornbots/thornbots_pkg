@@ -344,6 +344,18 @@ def check(directory):
     return manifest
 
 
+DDS_PROFILE = "FASTRTPS_DEFAULT_PROFILES_FILE"
+
+
+def sim_dds_profile():
+    """UDP only: over shared memory /clock fell >0.2 s behind /scan in this process."""
+    from ament_index_python.packages import get_package_share_directory
+
+    remote = os.environ.get("THORNBOTS_REMOTE_DDS", "").lower() in ("1", "true")
+    name = "fastdds_udp_only.xml" if remote else "fastdds_udp_only_local.xml"
+    return os.path.join(get_package_share_directory("thornbots_pkg"), "config", name)
+
+
 class Runtime:
     """Bound ROS operations by wall time, including with a paused simulation clock."""
 
@@ -352,8 +364,18 @@ class Runtime:
         from rclpy.parameter import Parameter
 
         self.ros = rclpy
-        rclpy.init(args=[])
-        self.node = rclpy.create_node("operator_workflow")
+        saved = os.environ.get(DDS_PROFILE)
+        if sim_time:
+            os.environ[DDS_PROFILE] = sim_dds_profile()
+        try:
+            rclpy.init(args=[])
+            self.node = rclpy.create_node("operator_workflow")
+        finally:
+            # Only this participant: the launched stack keeps its own transport.
+            if saved is not None:
+                os.environ[DDS_PROFILE] = saved
+            elif sim_time:
+                del os.environ[DDS_PROFILE]
         self.node.set_parameters([Parameter("use_sim_time", value=sim_time)])
         self.subscriptions = []
         if sim_time:
@@ -419,7 +441,14 @@ def preflight(runtime, args):
         if not -0.2 <= age <= args.max_age or (
             state["stamp"] is not None and stamp <= state["stamp"]
         ):
-            raise ValueError("lidar scan stamp is stale or non-increasing")
+            previous = state["stamp"]
+            step = "none" if previous is None else f"{(stamp - previous) / 1e9:.3f} s"
+            raise ValueError(
+                "lidar scan stamp is stale or non-increasing: "
+                f"age={age:.3f} s (allowed -0.2 to {args.max_age}), "
+                f"step={step}, stamp={stamp / 1e9:.3f}, clock={stamp / 1e9 + age:.3f}, "
+                f"accepted={state['count']}"
+            )
         state.update(geometry=current, count=state["count"] + 1, stamp=stamp)
 
     sub = runtime.node.create_subscription(

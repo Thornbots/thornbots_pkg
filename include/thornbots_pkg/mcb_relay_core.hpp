@@ -60,6 +60,11 @@ public:
     double max_jump_m = 1.0;
     double max_step_m = 0.3;
     double max_start_error_m = 1.0;
+    // After a raw odometry reset, also accept a fix near the last accepted position.
+    // Off: the MCB also restarts its heading, which these gates do not check.
+    bool recover_after_reboot = false;
+    double max_reboot_error_m = 0.5;
+    double reboot_coast_s = 0.0;  // extra radius: last speed x this
     double startup_span_s = 0.1;
     double startup_spread_m = 0.15;
     double refresh_s = 1.0;
@@ -73,7 +78,8 @@ public:
   // Referee-selected field start: only a startup plausibility prior.
   void set_start(double x, double y) {start_ = std::make_pair(x, y);}
 
-  // Record one /odom sample; a stamp going backwards clears the history.
+  // Record one /odom sample. A stamp going backwards or a > 1 m step clears the history
+  // and startup state; the step alone keeps where the robot was, for recovery.
   void add_odom(double t, double x, double y, double vx, double vy);
 
   // (x, y) of /odom at t: interpolated, extrapolated up to max_ahead_s, else nullopt.
@@ -95,9 +101,20 @@ public:
   size_t odom_size() const {return odom_.size();}
 
 private:
+  // Navigation-minus-raw offsets that fit the last accepted fix after a raw reset.
+  struct Recovery
+  {
+    double same_x, same_y;  // raw kept its origin (pods caught up)
+    double new_x, new_y;    // raw restarted where the robot was (MCB reboot)
+    double radius_m;        // allowed error of the second, widened for coasting
+  };
+  void reset_odom(const OdomSample & next);
+  bool plausible_start(double offset_x, double offset_y) const;
+
   Params p_;
   std::deque<OdomSample> odom_;
   std::optional<std::pair<double, double>> start_;
+  std::optional<Recovery> recovery_;
   std::optional<double> last_sent_t_;
   double sent_offset_x_ = 0.0, sent_offset_y_ = 0.0;
   unsigned resends_left_ = 0;

@@ -20,7 +20,7 @@ localization backends are in
 | `lidar_tracker` (off by default) | `/scan`, `/map`, `/cv/target_state`, `/cv/panel_detections`, TF | `/lidar/tracks` (robot tracks, `map` frame), `/lidar/markers` (rviz) |
 | `match_wifi_guard` | `/dji_serial_bridge/ref_sys` | opt-in host Wi-Fi disconnect request |
 | `mmm` | PING, `/scan`, `/odom`, `/joint_states`, referee team, `map->root` TF | PING, SLAM reset and localization save service; opt-in host shutdown request |
-| `mcb_relay` | `/localization/map_odom` (mapping/none: `/localization/odom`), `/odom`, `/cv/target`, `/cv/target_state` | `dji_serial_bridge_node`'s `~/relocalize`, `~/cv_target`, `~/target_state`, `/mcb/navigation_odom`; sets `type_c_based_patrol` on both |
+| `mcb_relay` | `/localization/map_odom` (mapping/blank-map slam/none: `/localization/odom`), `/odom`, `/cv/target`, `/cv/target_state`, `/dji_serial_bridge/ref_sys`, `/dji_serial_bridge/ping_from_mcb` | `dji_serial_bridge_node`'s `~/relocalize`, `~/cv_target`, `~/target_state`, `/mcb/navigation_odom`; sets `type_c_based_patrol` on both |
 | `waypoint_nav` ([thornbots_nav](../nav_pkg/README.md)) | `/dji_serial_bridge/ref_sys`, `/mcb/navigation_odom` | `dji_serial_bridge_node`'s `~/nav_goal` (absolute field waypoint) |
 | `target_selector` | `/cv/panel_detections`, `/dji_serial_bridge/ref_sys` (team colour) | `/cv/panel_detection` (one pick), `/cv/panel_polygon` (its corners), `/cv/robot_panels` (that robot's panels) |
 | `target_tracker` | `/cv/robot_panels` | `/cv/tracker/target_state` (`TargetState`, odom frame, armor model); `/cv/tracker/measurement` (`Header` of each detection folded in); `clock_ack_topic` if set (bench only) |
@@ -178,7 +178,7 @@ from there. Detections, target state and aim use raw,
 never-relocalized `odom`, since
 `map` corrections can jump mid-shot; `map` is for strategy. See
 [firmware/frame coordination](../ros2_dji_serial_bridge/README.md#aim-and-navigation-frames)
-and [remaining work](../docs/ROADMAP.md#b-hit-while-we-move).
+and [remaining work](../docs/ROBOT_TESTS.md#moving-aim).
 
 ## Build and launch
 
@@ -207,7 +207,7 @@ launch itself.
 # Real hardware (default): also starts dji_serial_bridge_node and sllidar_ros2, wall-clock time.
 ros2 launch thornbots_pkg auto.launch.py
 
-# Sim: start `ros2 launch sim sim.launch.py` first; it provides /dji_serial_bridge/pose and /scan.
+# Sim: start `ros2 launch sim sim.launch.py` first; it provides /dji_serial_bridge/pose and /scan_raw.
 ros2 launch thornbots_pkg auto.launch.py real_hardware:=false
 ```
 
@@ -243,7 +243,7 @@ producer.
 
 - `external` (default): this launch starts none. On a robot the boot service runs
   the [YOLO launch](../realsense-yolov8-nitros-bridge/README.md#full-robot-pipeline)
-  beside it; in sim the `sim` launch supplies the detector.
+  beside it; in sim, `sim.launch.py spawn_target:=true` or a bench launch supplies it.
 - `camera`: this launch also includes that YOLO launch, with its serial bridge
   off. It needs `real_hardware:=true`, the Isaac ROS packages and the YOLO
   launch's own arguments, such as `engine_file_path`, which pass through. If the
@@ -262,7 +262,7 @@ publishers (`dji_serial_bridge`, `pose_translator`, `odom_tf_broadcaster`,
 to `config/fastdds_udp_only.xml`. That pinning buys visibility rather than
 throughput: a node on shared memory is nearly invisible to `ros2 topic`/`node
 list` run in a shell on the same machine, though other machines see it fine.
-Pinning those six keeps pose, odom, TF and the CV target greppable from a
+Pinning those keeps pose, odom, TF and the CV target greppable from a
 robot terminal. `dds_transport:=udp_only` puts every node this file launches
 on UDP; it does not reach `sentry_localization`'s nodes or the camera launch.
 
@@ -277,7 +277,7 @@ containers have both off. Off-machine DDS is the `remote_dds` launch argument,
 default `$THORNBOTS_REMOTE_DDS` (the robot service sets it from `launch.env`).
 Off means discovery stays on the machine: `config/fastdds_local.xml` (shared memory
 and loopback UDP, initial peers `127.0.0.1` only) as the default profile, no
-`ROS_AUTOMATIC_DISCOVERY_RANGE`, and the six pinned publishers (and
+`ROS_AUTOMATIC_DISCOVERY_RANGE`, and the pinned nodes (and
 `sentry_localization`'s two) on loopback-only `*_local.xml` twins of the UDP-only
 profiles with `SYSTEM_DEFAULT`. The `LOCALHOST` range is not used: measured
 2026-11-06, a 21-node sim stack under it, with or without the profile, timed out
@@ -439,6 +439,19 @@ position and velocity, everything else zero. It has to be non-zero so the
 navigation EKF can weight `/scan_odom` (rf2o) against the raw POSE input.
 Unset fields (z, roll, pitch, yaw) stay 0; `odom0_config` in `ekf.yaml`
 fuses the adapter's explicit fixed navigation heading and excludes raw position.
+
+While the pods are unreadable the firmware holds its last `x/y/vel` and sends
+[`odom_status`](../ros2_dji_serial_bridge/UART_PROTOCOL.md#pose-id2--chassis-pose-and-gimbal-angles)
+2. `dead_odom_std` (default 0: keep 1 cm; also an `auto.launch.py` argument) sets the xy
+position and velocity stddev for those samples only, so a large value such as 10 leaves the
+EKF on rf2o. Keep it at 0 until rf2o's prior is fixed: in six simulated 6 s freezes per
+setting, 10 cut the peak navigation error during the freeze from about 0.18 m to 0.09-0.13 m,
+but no run had correct fixes again 11 s after the pods caught up, against four of six at 0.
+Values, stamps and joints pass through unchanged. Codes 1 and 3 carry live
+drivetrain odometry and keep the normal covariance. rf2o reads `/odom` motion as its
+scan-match prior and ignores covariance, so this does not stop it using frozen motion, or
+the raw step when the pods catch up.
+
 The adapter does not transform `/odom` yaw through EKF-derived TF. Its fused
 navigation pose is `nav_odom`; it does not replace raw `/odom` or
 `odom->root`.
@@ -906,11 +919,56 @@ fix. With `use_rf2o:=true` the trigger is therefore 0.1 to 0.35 m, so
 the MCB gets its field start and not small later corrections.
 The fallback shares input freshness and fresh-input retries. A clock reset or >1 m raw
 step clears history and startup state. The startup prior only rejects an implausible
-first fix; subsequent corrections use absolute map poses. A wrong AMCL basin
+first fix: AMCL once settled [about 9 m away with a small
+covariance](../docs/investigations/absolute-relocalize-2026-11-11.html). Subsequent corrections use absolute map poses. A wrong AMCL basin
 stays unlocalized until the source recovers or an operator resets localization. Covariance must be finite and positive
 semidefinite. Inputs rejected by the map-pose contract never produce fixes.
 A rejected >1 m jump requires a subsequent plausible pose or operator recovery;
 there is no automatic acceptance of a large new global origin.
+
+An MCB reboot restarts raw odometry at zero wherever the robot is, so away from the start
+the team-start prior rejects every correct fix. With `recover_after_reboot` (default false; `auto.launch.py`
+`recover_after_mcb_reboot`), a >1 m raw step after an accepted fix also allows
+a first fix within `max_reboot_error_m` (0.5 m) of either
+
+- the last held navigation position: raw odometry restarted there. `reboot_coast_s`
+  (default 0) widens this by that many seconds of the last speed, for rolling while the
+  MCB was down; or
+- the last held offset: raw odometry kept its origin, as when frozen pods catch up.
+
+Every other startup gate still applies. Before the first accepted fix, and after a clock
+reset, only the team start counts, so a wrong first fix is rejected as before. A relay that
+restarts together with the MCB has no last position and also needs the team start. A
+reboot within 1 m of raw zero is not seen as a reset; normal corrections handle it unless
+the offset error exceeds the 1.0 m jump gate.
+
+**It is off because an MCB reboot loses the heading and nothing restores it.** The MCB zeroes its
+IMU yaw at boot and assumes the head faces +y. If the head faced anywhere else, POSE yaw, the
+pod axes and the drive axes are all turned from the field by that angle. RELOCALIZE corrects only
+position, and the first one lets auto-drive move, so the robot can drive the wrong way. With
+recovery off it stays parked, unless it rebooted near enough to its start to pass the start gate.
+The simulator feeds true yaw through a reboot, so its runs do not show this.
+
+Before turning it on:
+
+1. Heading must be restored or checked after a reboot, before the first RELOCALIZE.
+2. The reboot-heading check in [ROBOT_TESTS](../docs/ROBOT_TESTS.md#parked-localization) must pass
+   on the robot, including an MCB-only reset: a full power cycle also restarts the Jetson, which
+   leaves the relay no last position to recover from.
+3. Operators must know its limit: recovery never expires and cannot tell that the robot was carried
+   while the MCB was down. A robot put back at its start while AMCL still reported the old spot
+   resumed 3.7 m wrong. A time limit would not help, since that fix is accepted about 0.1 s after
+   odometry returns. Restart localization after moving a robot by hand.
+
+This recovers a parked robot, not reliably a moving one. A silent MCB leaves the EKF
+coasting on its last velocity, and the raw step reaches rf2o as a false motion prior, so
+navigation jumps by metres and AMCL must pull the map pose back. In simulation the map
+was 0.2 to 2.7 m wrong 4 to 10 s after the MCB returned from a reboot at 2 m/s, at least
+2 m in five of six runs. That is why `reboot_coast_s` is 0: no fix is safer than one that wrong.
+
+`explicit_team` (`seed_explicit_team`) sets the team start without a referee, until a
+REF_SYS with a nonzero robot ID arrives. It opens only this gate: AMCL and saved-map SLAM
+still [wait for a referee](../sentry_localization/README.md#initial-field-position).
 
 `/mcb/navigation_odom` estimates firmware's **held** position: raw odometry plus
 the last sent offset after predicted application time. It is stamped with raw
@@ -1096,8 +1154,8 @@ For the robot service, set `AUTO_LAUNCH_ARGS="idle_direction:=hold"` in
 at the zone. The startup script already forwards these arguments to
 `auto.launch.py`; other launch settings can remain in the same variable.
 
-Anything that publishes a `TargetState` can drive the node: `target_tracker` on
-hardware, `sim`'s `target_state_truth` on the aiming bench. For simulated
+`target_manager` drives the node, fed by `target_tracker` on hardware and by
+`sim`'s `target_state_truth` on the aiming bench. For simulated
 lockstep initialization, `deterministic_epoch_zero:=true` on `auto.launch.py`
 makes this node wait for an actual zero `/clock` before creating its publish and
 watchdog timers. It then publishes a reliable, transient-local zero-stamped
@@ -1200,10 +1258,10 @@ rf2o/EKF. Sim wheels are exact, so wheel slip on the robot is untested.
 Field startup first runs the raw-input
 stack with only UART input and pose translation (no relay or command producers), verifies referee team and raw
 start, and stops that stack before launching the selected backend. Field
-rf2o/EKF startup independently waits up to 15 wall seconds for a nonzero referee
-assignment and a subsequent fresh `/odom` at that team's start. Explicit
-`--no-referee` bypasses only the referee gate: EKF still checks fresh raw x/y
-against the explicit team's start after restart. `--raw-odom` is retained as an
+rf2o/EKF startup then applies its own
+[referee and raw-zero gate](../sentry_localization/README.md#initial-field-position),
+with no referee deadline. Explicit `--no-referee` bypasses only the referee
+gate: EKF still requires fresh raw x/y within 0.3 m of zero after restart. `--raw-odom` is retained as an
 explicit alias for the wheel default. Room rehearsal uses `mapping "$SESSION" --room`,
 then the same boot/save steps, `prepare-room "$SESSION"`, and `localize
 "$SESSION"`. Room `localize` sets both team starts to the bundle's boot root,
@@ -1272,6 +1330,9 @@ For a longer parked check in another terminal (keep the real head centred):
 step prints its next command. For simulation add `--sim-time` to mapping,
 boot-pose, save, localize and convergence, and `real_hardware:=false` to
 mapping/localize. Timeouts use wall time even when simulation pauses.
+With `--sim-time` the workflow's own node uses the UDP-only DDS profile: over
+shared memory its `/clock` could fall behind `/scan` and reject a good scan as
+stale. The launched stack keeps its transport.
 
 The Oct 18 hardware lidar had variable beam count/angular increments; preflight
 rejects that stream. Hardware scan consistency remains unvalidated. On a failed
