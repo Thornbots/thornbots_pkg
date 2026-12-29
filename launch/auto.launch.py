@@ -97,6 +97,11 @@ def generate_launch_description():
         'lidar_inverted', default_value='false',
         description='Lidar mounted upside down: sllidar negates scan angles so '
         'the scan frame stays z-up. Only used when real_hardware:=true.')
+    lidar_stamp_from_first_sample_arg = DeclareLaunchArgument(
+        'lidar_stamp_from_first_sample', default_value='false',
+        description="sllidar's stamp_from_first_sample: stamp scans with the SDK's estimate of "
+        "the sweep's first sample instead of the read's start. Changing it means measuring "
+        'scan_pose_time_offset_s again. Only used when real_hardware:=true.')
     lidar_x_arg = DeclareLaunchArgument(
         'lidar_x', default_value='-0.105', description='Lidar X in head frame, meters.')
     lidar_y_arg = DeclareLaunchArgument(
@@ -573,6 +578,8 @@ def generate_launch_description():
             ),
             'frame_id': 'lidar',
             'inverted': ParameterValue(LaunchConfiguration('lidar_inverted'), value_type=bool),
+            'stamp_from_first_sample': ParameterValue(
+                LaunchConfiguration('lidar_stamp_from_first_sample'), value_type=bool),
             'angle_compensate': True,
             'use_sim_time': use_sim_time,
         }],
@@ -836,6 +843,7 @@ def generate_launch_description():
             'amcl_initial_yaw', default_value='0.0',
             description='Deprecated; AMCL root starts heading-fixed at yaw zero'),
         lidar_serial_port_arg, lidar_baudrate_arg, lidar_inverted_arg,
+        lidar_stamp_from_first_sample_arg,
         lidar_x_arg, lidar_y_arg, lidar_z_arg, lidar_yaw_arg,
         lidar_blind_angle_start_arg, lidar_blind_angle_end_arg,
         odom_frame_arg, aim_frame_arg, dds_transport_arg,
