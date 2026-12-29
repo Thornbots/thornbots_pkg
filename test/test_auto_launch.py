@@ -232,7 +232,9 @@ def _description_with(environment, arguments=None):
 
 
 def test_remote_dds_is_off_by_default():
-    environment = _description_with({'FASTRTPS_DEFAULT_PROFILES_FILE': '/etc/fastdds/profile.xml'})
+    environment = _description_with({'FASTRTPS_DEFAULT_PROFILES_FILE': '/etc/fastdds/profile.xml',
+                                     'ROS_LOCALHOST_ONLY': '1'})
+    assert 'ROS_LOCALHOST_ONLY' not in environment
     assert 'ROS_AUTOMATIC_DISCOVERY_RANGE' not in environment
     assert environment['FASTRTPS_DEFAULT_PROFILES_FILE'].endswith('config/fastdds_local.xml')
 
