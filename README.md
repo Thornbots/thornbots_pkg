@@ -282,7 +282,8 @@ default `$THORNBOTS_REMOTE_DDS` (the robot service sets it from `launch.env`).
 Off means discovery stays on the machine: `config/fastdds_local.xml` (shared memory
 and loopback UDP, initial peers `127.0.0.1` only) as the default profile, no
 `ROS_AUTOMATIC_DISCOVERY_RANGE` or `ROS_LOCALHOST_ONLY` (rcl lets the latter override
-the range, which puts shared memory back on pinned nodes), and the pinned nodes (and
+the range, which puts shared memory back on pinned nodes; so with `remote_dds` on,
+setting it no longer keeps traffic on the machine), and the pinned nodes (and
 `sentry_localization`'s two) on loopback-only `*_local.xml` twins of the UDP-only
 profiles with `SYSTEM_DEFAULT`. The `LOCALHOST` range is not used: measured
 2026-11-06, a 21-node sim stack under it, with or without the profile, timed out
