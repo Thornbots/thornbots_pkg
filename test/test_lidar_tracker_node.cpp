@@ -23,6 +23,7 @@
 #include <string>
 
 #include "dji_serial_bridge/msg/panel_detection_array.hpp"
+#include "dji_serial_bridge/msg/ref_sys_status.hpp"
 #include "dji_serial_bridge/msg/target_state.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
@@ -34,6 +35,7 @@
 #include "thornbots_pkg/msg/lidar_track_array.hpp"
 
 using dji_serial_bridge::msg::PanelDetectionArray;
+using dji_serial_bridge::msg::RefSysStatus;
 using dji_serial_bridge::msg::TargetState;
 using thornbots_pkg::msg::LidarTrack;
 using thornbots_pkg::msg::LidarTrackArray;
@@ -48,11 +50,11 @@ protected:
   static void SetUpTestSuite() {rclcpp::init(0, nullptr);}
   static void TearDownTestSuite() {rclcpp::shutdown();}
 
-  void start(bool saved_map, bool rolling = false)
+  void start(bool saved_map, bool rolling = false, const std::string & odom = "odom")
   {
     tracker = thornbots_pkg::make_lidar_tracker(rclcpp::NodeOptions().parameter_overrides(
         {{"saved_map", saved_map}, {"scan_is_instantaneous", !rolling},
-          {"rays_reversed", rolling}}));
+          {"rays_reversed", rolling}, {"odom_frame", odom}}));
     io = std::make_shared<rclcpp::Node>("rig");
     dynamic = std::make_unique<tf2_ros::TransformBroadcaster>(io);
     fixed = std::make_unique<tf2_ros::StaticTransformBroadcaster>(io);
@@ -61,6 +63,8 @@ protected:
     scan = io->create_publisher<sensor_msgs::msg::LaserScan>("/scan", rclcpp::SensorDataQoS());
     target = io->create_publisher<TargetState>("/cv/target_state", 10);
     camera = io->create_publisher<PanelDetectionArray>("/cv/panel_detections", 10);
+    referee = io->create_publisher<RefSysStatus>(
+      "/dji_serial_bridge/ref_sys", rclcpp::SensorDataQoS());
     tracks = io->create_subscription<LidarTrackArray>(
       "/lidar/tracks", 10, [this](LidarTrackArray::ConstSharedPtr m) {latest = m;});
     executor.add_node(tracker);
@@ -76,7 +80,8 @@ protected:
     fixed->sendTransform({link("odom", "lidar", 5.0), link("odom", "camera", 5.0)});
     dynamic->sendTransform(link("map", "odom"));  // TF history from before the first scan
     while (!scan->get_subscription_count() || !target->get_subscription_count() ||
-      !camera->get_subscription_count() || !tracks->get_publisher_count())
+      !camera->get_subscription_count() || !referee->get_subscription_count() ||
+      !tracks->get_publisher_count())
     {
       spin(0.02);
     }
@@ -101,13 +106,53 @@ protected:
       executor.spin_once(std::chrono::milliseconds(5));
     }
   }
+  static sensor_msgs::msg::LaserScan head_ahead(const rclcpp::Time & stamp)
+  {
+    sensor_msgs::msg::LaserScan s;
+    s.header.stamp = stamp;
+    s.header.frame_id = "lidar";
+    s.angle_min = -M_PI;
+    s.angle_increment = 2 * M_PI / 360;
+    s.range_min = 0.05F;
+    s.range_max = 12.0F;
+    s.ranges.assign(360, std::numeric_limits<float>::infinity());
+    for (int i = 177; i <= 183; ++i) {s.ranges[i] = 2.0F;}
+    return s;
+  }
+  // One scan ending at stamp with the robot turned to yaw, linearly over scan_time.
+  void scan_at(const rclcpp::Time & stamp, double yaw = 0.0, double scan_time = 0.0)
+  {
+    PanelDetectionArray frame;
+    frame.header.stamp = stamp;
+    camera->publish(frame);
+    for (const double back : {scan_time + 0.01, 0.0}) {
+      auto pose = link("map", "odom");
+      pose.header.stamp = stamp - rclcpp::Duration::from_seconds(back);
+      // Turn about the robot at (5, 5), so it stays there.
+      const double angle = back > 0.0 && scan_time > 0.0 ? 0.0 : yaw;
+      pose.transform.translation.x = 5 - 5 * std::cos(angle) + 5 * std::sin(angle);
+      pose.transform.translation.y = 5 - 5 * std::sin(angle) - 5 * std::cos(angle);
+      pose.transform.rotation.z = std::sin(angle / 2);
+      pose.transform.rotation.w = std::cos(angle / 2);
+      dynamic->sendTransform(pose);
+    }
+    spin(0.03);
+    auto s = head_ahead(stamp);
+    s.scan_time = static_cast<float>(scan_time);
+    scan->publish(s);
+    spin(0.07);
+  }
   // One scan, a live camera frame and, if asked, a target stamped ahead of all TF.
-  void sweep(bool with_target)
+  void sweep(bool with_target, int panel_class = -1)
   {
     const auto stamp = io->now();
     dynamic->sendTransform(link("map", "odom"));
     PanelDetectionArray frame;
     frame.header.stamp = stamp;
+    if (panel_class >= 0) {
+      frame.detections.resize(1);
+      frame.detections[0].class_id = panel_class;
+    }
     camera->publish(frame);
     if (with_target) {
       TargetState state;
@@ -119,16 +164,7 @@ protected:
       target->publish(state);
     }
     spin(0.03);
-    sensor_msgs::msg::LaserScan s;
-    s.header.stamp = stamp;
-    s.header.frame_id = "lidar";
-    s.angle_min = -M_PI;
-    s.angle_increment = 2 * M_PI / 360;
-    s.range_min = 0.05F;
-    s.range_max = 12.0F;
-    s.ranges.assign(360, std::numeric_limits<float>::infinity());
-    for (int i = 177; i <= 183; ++i) {s.ranges[i] = 2.0F;}
-    scan->publish(s);
+    scan->publish(head_ahead(stamp));
     spin(0.07);
   }
 
@@ -140,6 +176,7 @@ protected:
   rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr scan;
   rclcpp::Publisher<TargetState>::SharedPtr target;
   rclcpp::Publisher<PanelDetectionArray>::SharedPtr camera;
+  rclcpp::Publisher<RefSysStatus>::SharedPtr referee;
   rclcpp::Subscription<LidarTrackArray>::SharedPtr tracks;
   LidarTrackArray::ConstSharedPtr latest;
 };
@@ -167,6 +204,54 @@ TEST_F(Rig, ALookWithoutATargetChecksTheTrack)
   ASSERT_TRUE(latest);
   ASSERT_EQ(latest->tracks.size(), 1u);
   EXPECT_EQ(latest->tracks[0].label, LidarTrack::CHECKED_EMPTY);
+}
+
+TEST_F(Rig, AVisibleEnemyWithoutATargetIsNotCheckedEmpty)
+{
+  start(true);
+  RefSysStatus ref;
+  ref.robot_id = 107;
+  ref.is_on_blue_team = true;
+  referee->publish(ref);
+  spin(0.1);
+  // The target nodes are off: a red panel is in every frame, no target ever comes.
+  for (int i = 0; i < 12; ++i) {sweep(false, 6);}
+  ASSERT_TRUE(latest);
+  ASSERT_EQ(latest->tracks.size(), 1u);
+  EXPECT_EQ(latest->tracks[0].label, LidarTrack::UNCHECKED);
+  for (int i = 0; i < 14; ++i) {sweep(false, 2);}  // a teammate's panel is no enemy
+  ASSERT_EQ(latest->tracks.size(), 1u);
+  EXPECT_EQ(latest->tracks[0].label, LidarTrack::CHECKED_EMPTY);
+}
+
+TEST_F(Rig, ALookAwayDuringASkippedSweepRestartsTheLook)
+{
+  start(true, false, "map");  // the lidar is fixed in odom here, so turn that in map
+  const auto begin = io->now();
+  const auto at = [&](double s) {return begin + rclcpp::Duration::from_seconds(s);};
+  for (int i = 0; i < 4; ++i) {scan_at(at(0.1 * i));}
+  scan_at(at(0.4), 1.0, 0.08);
+  for (int i = 5; i < 9; ++i) {scan_at(at(0.1 * i));}
+  ASSERT_TRUE(latest);
+  ASSERT_EQ(latest->tracks.size(), 1u);
+  EXPECT_EQ(latest->tracks[0].hits, 8u);  // the turning sweep was skipped
+  EXPECT_EQ(latest->tracks[0].label, LidarTrack::UNCHECKED);
+  EXPECT_EQ(rclcpp::Time(latest->tracks[0].last_return), rclcpp::Time(latest->header.stamp));
+  for (int i = 9; i < 13; ++i) {scan_at(at(0.1 * i));}
+  EXPECT_EQ(latest->tracks[0].label, LidarTrack::CHECKED_EMPTY);
+}
+
+TEST_F(Rig, ARestartedClockDropsTracksWhenItsFirstSweepIsSkipped)
+{
+  start(true, false, "map");
+  const auto begin = io->now();
+  for (int i = 0; i < 3; ++i) {scan_at(begin + rclcpp::Duration::from_seconds(0.1 * i));}
+  ASSERT_TRUE(latest);
+  ASSERT_EQ(latest->tracks.size(), 1u);
+  const auto restarted = begin - rclcpp::Duration::from_seconds(5.0);
+  scan_at(restarted, 1.0, 0.08);
+  EXPECT_EQ(rclcpp::Time(latest->header.stamp), restarted);
+  EXPECT_TRUE(latest->tracks.empty());
 }
 
 TEST_F(Rig, ReversedRaysAreDeskewedInMeasuredOrder)

@@ -30,7 +30,7 @@ namespace
 double distance(Point a, Point b) {return std::hypot(a.x - b.x, a.y - b.y);}
 Point predict(const Track & t, double stamp, double coast_s)
 {
-  const double dt = std::min(stamp - t.stamp, coast_s);
+  const double dt = std::clamp(stamp - t.stamp, 0.0, coast_s);
   return {t.position.x + t.velocity.x * dt, t.position.y + t.velocity.y * dt};
 }
 // A checked track outlives keep_s until its check does: our blind sector can hide it for
@@ -94,12 +94,12 @@ bool Grid::obstacle(Point p, double margin) const
   }
   return false;
 }
-void Tracker::clear() {tracks_.clear(); last_stamp_ = -1.0;}
+void Tracker::clear() {tracks_.clear(); last_stamp_ = last_view_ = -1.0;}
 std::vector<Track> Tracker::update(
   double stamp, const std::vector<std::optional<Point>> & rays, const Grid & map)
 {
   if (!map.valid() || !std::isfinite(stamp)) {clear(); return {};}
-  if (stamp < last_stamp_) {clear();}
+  if (restarted(stamp)) {clear();}
   if (stamp - last_stamp_ < parameters_.min_step_s) {return snapshot(stamp);}
   last_stamp_ = stamp;
   std::vector<std::vector<Point>> clusters;
@@ -134,6 +134,12 @@ std::vector<Track> Tracker::update(
   std::vector<Candidate> candidates;
   for (const auto & points : clusters) {
     if (points.size() < 2) {continue;}
+    // A wall-length cluster is too wide by its bounds alone; skip the pairwise width.
+    const auto [left, right] = std::minmax_element(points.begin(), points.end(),
+        [](const Point & a, const Point & b) {return a.x < b.x;});
+    const auto [low, high] = std::minmax_element(points.begin(), points.end(),
+        [](const Point & a, const Point & b) {return a.y < b.y;});
+    if (std::max(right->x - left->x, high->y - low->y) > parameters_.max_width) {continue;}
     Candidate c{{}, 0, points.size()};
     for (const auto & a : points) {
       c.center.x += a.x;
@@ -175,6 +181,7 @@ std::vector<Track> Tracker::update(
       auto & t = tracks_[best];
       const Point predicted = predict(t, stamp, parameters_.coast_s);
       const double dt = stamp - t.stamp;
+      if (dt > parameters_.coast_s) {t.velocity = {};}  // it was held still since
       t.velocity.x += 0.2 * (center.x - predicted.x) / dt;
       t.velocity.y += 0.2 * (center.y - predicted.y) / dt;
       t.position = {predicted.x + 0.7 * (center.x - predicted.x),
@@ -188,6 +195,7 @@ std::vector<Track> Tracker::update(
 std::vector<Track> Tracker::snapshot(double stamp) const
 {
   std::vector<Track> result;
+  if (restarted(stamp)) {return result;}
   for (auto t : tracks_) {
     if (gone(t, stamp, parameters_.keep_s)) {continue;}
     t.position = predict(t, stamp, parameters_.coast_s);
@@ -202,6 +210,11 @@ void Tracker::camera(
   double stamp, Point origin, double yaw, std::optional<Point> enemy,
   bool camera_active)
 {
+  if (restarted(stamp)) {clear(); return;}
+  if (stamp < last_view_ || stamp - last_view_ > parameters_.max_view_gap_s) {
+    for (auto & t : tracks_) {t.looking_since = -1;}
+  }
+  last_view_ = stamp;
   size_t matched = tracks_.size();
   double nearest = parameters_.association_m;
   if (enemy) {

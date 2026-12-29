@@ -62,8 +62,12 @@ struct Parameters
   // A sweep sooner than this after the last one used is skipped: position noise over a
   // tiny step reads as a huge speed. Under half of the 89 ms lidar period.
   double min_step_s{0.04};
+  // A stamp this far behind the last sweep is a restarted clock and drops every track;
+  // one less far behind is only out of order.
+  double restart_s{0.5};
   // A look: this long, within this bearing and range of the camera.
   double look_s{0.6}, look_half_angle{0.35}, look_range{8.0};
+  double max_view_gap_s{0.25};  // views further apart than this start the look again
   double checked_keep_s{10.0};  // then a checked-empty track is worth another look
 };
 class Tracker
@@ -73,8 +77,8 @@ public:
   : parameters_(parameters) {}
   std::vector<Track> update(
     double stamp, const std::vector<std::optional<Point>> & rays, const Grid & map);
-  // One camera view. enemy is the assigned target; without camera_active (frames
-  // are arriving) an empty view proves nothing.
+  // One camera view, at every sweep. enemy is the assigned target; without camera_active
+  // (frames are arriving and show no enemy) a view cannot call a track empty.
   void camera(
     double stamp, Point origin, double yaw, std::optional<Point> enemy,
     bool camera_active = true);
@@ -82,10 +86,11 @@ public:
   std::vector<Track> snapshot(double stamp) const;
 
 private:
+  bool restarted(double stamp) const {return stamp < last_stamp_ - parameters_.restart_s;}
   Parameters parameters_;
   std::vector<Track> tracks_;
   uint32_t next_id_{1};
-  double last_stamp_{-1.0};
+  double last_stamp_{-1.0}, last_view_{-1.0};
 };
 // Which track an idle head should look at, or none. Best first: an enemy, then
 // one moving or approaching, then the nearest. A choice is kept until its track

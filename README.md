@@ -17,7 +17,7 @@ localization backends are in
 | `pose_translator` | `/dji_serial_bridge/pose` | `/odom` (raw wheel odom), `/joint_states`. No TF. |
 | `odom_tf_broadcaster` | `/odom`, `/localization/odom` | raw `odom->root` and fused `nav_odom->odom` TF |
 | `lidar_self_filter` | `/scan_raw` | `/scan`, head blind sector blanked |
-| `lidar_tracker` (off by default) | `/scan`, `/map`, `/cv/target_state`, `/cv/panel_detections`, TF | `/lidar/tracks` (robot tracks, `map` frame), `/lidar/markers` (rviz) |
+| `lidar_tracker` (off by default) | `/scan`, `/map`, `/cv/target_state`, `/cv/panel_detections`, `/dji_serial_bridge/ref_sys` (team colour), TF | `/lidar/tracks` (robot tracks, `map` frame), `/lidar/markers` (rviz) |
 | `match_wifi_guard` | `/dji_serial_bridge/ref_sys` | opt-in host Wi-Fi disconnect request |
 | `mmm` | PING, `/scan`, `/odom`, `/joint_states`, referee team, `map->root` TF | PING, SLAM reset and localization save service; opt-in host shutdown request |
 | `mcb_relay` | `/localization/map_odom` (mapping/blank-map slam/none: `/localization/odom`), `/odom`, `/cv/target`, `/cv/target_state`, `/dji_serial_bridge/ref_sys`, `/dji_serial_bridge/ping_from_mcb` | `dji_serial_bridge_node`'s `~/relocalize`, `~/cv_target`, `~/target_state`, `/mcb/navigation_odom`; sets `type_c_based_patrol` on both |
@@ -1060,7 +1060,8 @@ throttled warning, because a live map contains the robots too.
   unless `lidar_inverted`, except in simulation, where Gazebo captures every ray at the stamp.
 - **Time**: every lookup is at capture time. A scan waits up to 0.5 s for its TF. A sweep
   that ends less than 0.04 s after the last one used is skipped, because position noise
-  over a tiny step reads as a huge speed.
+  over a tiny step reads as a huge speed. A stamp more than 0.5 s behind the last one is a
+  restarted clock and drops every track.
 
 Labels come from the camera, so a track is only ever as identified as the
 detector made it:
@@ -1069,7 +1070,7 @@ detector made it:
 | --- | --- | --- |
 | `UNCHECKED` | yellow | The camera has not looked, or that look expired |
 | `ENEMY` | red | Within 0.65 m of the assigned `TargetState`. Kept until the track expires or a look finds no enemy |
-| `CHECKED_EMPTY` | blue | In view (0.35 rad of the camera axis, within 8 m) for 0.6 s of live camera frames with no target assigned. Lasts 10 s. A teammate, an obstacle missing from the map, or an enemy hidden from the camera |
+| `CHECKED_EMPTY` | blue | In view (0.35 rad of the camera axis, within 8 m) for an unbroken 0.6 s of live camera frames with no target assigned and no enemy panel detected. Lasts 10 s. A teammate, an obstacle missing from the map, or an enemy hidden from the camera |
 
 ### point_to_cv_target
 

@@ -619,6 +619,7 @@ def generate_launch_description():
                 value_type=bool),
             'target_state_topic': LaunchConfiguration('target_state_topic'),
             'panel_array_topic': LaunchConfiguration('panel_array_topic'),
+            'ref_sys_topic': LaunchConfiguration('ref_sys_topic'),
             'lidar_obstacle_margin_m': ParameterValue(
                 LaunchConfiguration('lidar_obstacle_margin_m'), value_type=float),
         }],

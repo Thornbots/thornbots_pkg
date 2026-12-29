@@ -122,7 +122,8 @@ add_executable(pose_translator src/pose_translator.cpp)
 target_link_libraries(pose_translator pose_translator_node)
 
 add_library(lidar_tracker_node STATIC src/lidar_tracker_node.cpp)
-target_link_libraries(lidar_tracker_node PUBLIC lidar_tracker_core "${lidar_typesupport}")
+target_link_libraries(lidar_tracker_node PUBLIC
+  lidar_tracker_core target_selector_core "${lidar_typesupport}")
 ament_target_dependencies(lidar_tracker_node PUBLIC
   rclcpp sensor_msgs nav_msgs tf2 tf2_ros dji_serial_bridge visualization_msgs)
 
