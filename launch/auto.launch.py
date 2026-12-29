@@ -97,6 +97,11 @@ def generate_launch_description():
         'lidar_inverted', default_value='false',
         description='Lidar mounted upside down: sllidar negates scan angles so '
         'the scan frame stays z-up. Only used when real_hardware:=true.')
+    lidar_stamp_from_first_sample_arg = DeclareLaunchArgument(
+        'lidar_stamp_from_first_sample', default_value='false',
+        description="sllidar's stamp_from_first_sample: stamp scans with the SDK's estimate of "
+        "the sweep's first sample instead of the read's start. Changing it means measuring "
+        'scan_pose_time_offset_s again. Only used when real_hardware:=true.')
     lidar_x_arg = DeclareLaunchArgument(
         'lidar_x', default_value='-0.105', description='Lidar X in head frame, meters.')
     lidar_y_arg = DeclareLaunchArgument(
@@ -239,6 +244,12 @@ def generate_launch_description():
         'nav_route', default_value='pipes', choices=['pipes', 'square'],
         description='waypoint_nav route: pipes (match) or square (off-field '
         '1 m test square from the start, +x then +y).'
+    )
+
+    nav_planner_arg = DeclareLaunchArgument(
+        'nav_planner', default_value='fixed', choices=['fixed', 'nav2'],
+        description='fixed: drive nav_route as written; nav2: Nav2 plans between the ends of '
+        'the pipes route, with the fixed route as fallback. Needs absolute localization.'
     )
 
     enable_target_selector_arg = DeclareLaunchArgument(
@@ -413,6 +424,8 @@ def generate_launch_description():
     # Arrival follows the nominal held firmware position from the relay.
     # A new process joins the pipes route where the robot is, or sends no goal off it. The
     # square starts at its first pose, so a new one would be somewhere else: not respawned.
+    nav_share = get_package_share_directory('thornbots_nav')
+    use_nav2 = ["'", LaunchConfiguration('nav_planner'), "' == 'nav2'"]
     waypoint_nav_node = Node(
         package='thornbots_nav',
         executable='waypoint_nav',
@@ -422,15 +435,39 @@ def generate_launch_description():
             "'", real_hardware, "'.lower() == 'true' and '",
             LaunchConfiguration('enable_waypoint_nav'), "'.lower() == 'true'"])),
         parameters=[
-            os.path.join(get_package_share_directory('thornbots_nav'), 'config', 'route.yaml'),
+            os.path.join(nav_share, 'config', 'route.yaml'),
+            # Nav2's own parameters; the fixed route repeats its file, which changes nothing.
+            PythonExpression(["'", os.path.join(nav_share, 'config', ''), "' + ('nav2.yaml' if ",
+                              *use_nav2, " else 'route.yaml')"]),
             {'use_sim_time': use_sim_time,
              'goal_frame': navigation_frame,
              'odom_topic': '/mcb/navigation_odom',
-             'route': LaunchConfiguration('nav_route')}],
+             'route': LaunchConfiguration('nav_route'),
+             'planner': LaunchConfiguration('nav_planner'),
+             'planning_map_dir': os.path.join(
+                 get_package_share_directory('sentry_localization'), 'map')}],
         additional_env=shm_env,
         **{**respawn, 'respawn': PythonExpression([
             "'", real_hardware, "'.lower() == 'true' and '",
             LaunchConfiguration('nav_route'), "' == 'pipes'"])},
+    )
+
+    # waypoint_nav refuses Nav2 for the square and without the map frame, and drives the
+    # fixed route, so nothing would ask this for a plan then. No name: it would rename every
+    # node in the process.
+    nav2_planner_node = Node(
+        package='thornbots_nav',
+        executable='nav2_planner_host',
+        output='screen',
+        condition=IfCondition(PythonExpression([
+            "'", real_hardware, "'.lower() == 'true' and '",
+            LaunchConfiguration('enable_waypoint_nav'), "'.lower() == 'true' and '",
+            LaunchConfiguration('nav_route'), "' == 'pipes' and ", *use_nav2,
+            ' and (', *absolute_navigation, ')'])),
+        parameters=[os.path.join(nav_share, 'config', 'nav2.yaml'),
+                    {'use_sim_time': use_sim_time}],
+        additional_env=shm_env,
+        **respawn,
     )
 
     # Publishes odom-frame idle-look CVTargets on /cv/target while no target
@@ -457,6 +494,8 @@ def generate_launch_description():
                 LaunchConfiguration('cv_target_publish_rate_hz'), value_type=float
             ),
             'idle_direction': LaunchConfiguration('idle_direction'),
+            'lidar_looks': ParameterValue(
+                LaunchConfiguration('lidar_looks'), value_type=bool),
             'red_start_x': ParameterValue(
                 LaunchConfiguration('red_start_x'), value_type=float),
             'red_start_y': ParameterValue(
@@ -573,6 +612,8 @@ def generate_launch_description():
             ),
             'frame_id': 'lidar',
             'inverted': ParameterValue(LaunchConfiguration('lidar_inverted'), value_type=bool),
+            'stamp_from_first_sample': ParameterValue(
+                LaunchConfiguration('lidar_stamp_from_first_sample'), value_type=bool),
             'angle_compensate': True,
             'use_sim_time': use_sim_time,
         }],
@@ -595,6 +636,35 @@ def generate_launch_description():
                 LaunchConfiguration('lidar_blind_angle_end'), value_type=float),
         }],
         additional_env=shm_env,
+        **respawn,
+    )
+
+    # Reaches the head only through point_to_cv_target's lidar_looks.
+    lidar_tracker_node = Node(
+        package='thornbots_pkg',
+        executable='lidar_tracker',
+        name='lidar_tracker',
+        output='screen',
+        condition=IfCondition(PythonExpression([
+            "'true' in ('", LaunchConfiguration('enable_lidar_tracker'), "', '",
+            LaunchConfiguration('lidar_looks'), "')"])),
+        parameters=[{
+            'use_sim_time': use_sim_time,
+            'saved_map': ParameterValue(PythonExpression(absolute_navigation), value_type=bool),
+            'odom_frame': LaunchConfiguration('aim_frame'),
+            # Gazebo captures every ray at the scan stamp.
+            'scan_is_instantaneous': ParameterValue(use_sim_time, value_type=bool),
+            # sllidar reverses the rays of a lidar that is not inverted.
+            'rays_reversed': ParameterValue(PythonExpression([
+                "'", LaunchConfiguration('lidar_inverted'), "'.lower() != 'true'"]),
+                value_type=bool),
+            'target_state_topic': LaunchConfiguration('target_state_topic'),
+            'panel_array_topic': LaunchConfiguration('panel_array_topic'),
+            'ref_sys_topic': LaunchConfiguration('ref_sys_topic'),
+            'lidar_obstacle_margin_m': ParameterValue(
+                LaunchConfiguration('lidar_obstacle_margin_m'), value_type=float),
+        }],
+        additional_env=udp_env,
         **respawn,
     )
 
@@ -807,6 +877,7 @@ def generate_launch_description():
             'amcl_initial_yaw', default_value='0.0',
             description='Deprecated; AMCL root starts heading-fixed at yaw zero'),
         lidar_serial_port_arg, lidar_baudrate_arg, lidar_inverted_arg,
+        lidar_stamp_from_first_sample_arg,
         lidar_x_arg, lidar_y_arg, lidar_z_arg, lidar_yaw_arg,
         lidar_blind_angle_start_arg, lidar_blind_angle_end_arg,
         odom_frame_arg, aim_frame_arg, dds_transport_arg,
@@ -817,21 +888,32 @@ def generate_launch_description():
         cv_target_publish_rate_hz_arg, idle_direction_arg,
         red_start_x_arg, red_start_y_arg, blue_start_x_arg, blue_start_y_arg,
         enable_target_selector_arg, panel_array_topic_arg, ref_sys_topic_arg,
-        enable_waypoint_nav_arg, nav_route_arg,
+        enable_waypoint_nav_arg, nav_route_arg, nav_planner_arg,
         center_weight_arg, priority_class_bonus_arg, priority_class_ids_arg,
         enable_target_tracker_arg, target_state_topic_arg,
         DeclareLaunchArgument('enable_target_manager', default_value='true'),
+        DeclareLaunchArgument('enable_lidar_tracker', default_value='false',
+                              choices=['true', 'false'],
+                              description='Publish robot tracks seen by the lidar on '
+                              '/lidar/tracks and /lidar/markers. Needs a saved map.'),
+        DeclareLaunchArgument('lidar_looks', default_value='false',
+                              choices=['true', 'false'],
+                              description='With no target, turn the head to look at lidar '
+                              'tracks the camera has not checked. Starts lidar_tracker.'),
+        DeclareLaunchArgument('lidar_obstacle_margin_m', default_value='0.25',
+                              description='lidar_tracker: scan points this close to an occupied '
+                              'saved-map cell are obstacle, not robot, metres.'),
         DeclareLaunchArgument('confidence_decay_tau_s', default_value='0.60',
                               description='Shared tracker/manager capture-confidence decay.'),
         tf_max_wait_s_arg, pose_latency_s_arg, camera_latency_s_arg,
         dji_serial_bridge_node, pose_translator_node, match_wifi_guard_node,
         GroupAction(condition=UnlessCondition(LaunchConfiguration('operator_inputs_only')),
                     actions=[
-            mcb_relay_node, waypoint_nav_node, mmm_node,
+            mcb_relay_node, waypoint_nav_node, nav2_planner_node, mmm_node,
             target_selector_node, target_tracker_node, target_manager_node,
             point_to_cv_target_node,
             camera_launch_include,
-            lidar_node, lidar_self_filter_node,
+            lidar_node, lidar_self_filter_node, lidar_tracker_node,
             odom_tf_broadcaster_node,
             robot_state_publisher_node,
             localization_launch_include,

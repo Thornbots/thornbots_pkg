@@ -23,11 +23,13 @@ RESPAWNED = {
     'thornbots_pkg/target_selector', 'thornbots_pkg/target_tracker',
     'thornbots_pkg/target_manager', 'thornbots_pkg/point_to_cv_target',
     'thornbots_pkg/pose_translator', 'thornbots_pkg/odom_tf_broadcaster',
-    'thornbots_pkg/lidar_self_filter', 'thornbots_pkg/match_wifi_guard',
+    'thornbots_pkg/lidar_self_filter', 'thornbots_pkg/lidar_tracker',
+    'thornbots_pkg/match_wifi_guard',
     'robot_state_publisher/robot_state_publisher', 'sllidar_ros2/sllidar_node',
     'thornbots_nav/waypoint_nav',
 }
 LEFT_DEAD = {'thornbots_pkg/mmm'}
+NAV2 = {'thornbots_nav/nav2_planner_host'}  # respawned too, with nav_planner:=nav2 only
 
 
 class Stack:
@@ -52,7 +54,7 @@ class Stack:
         (root / 'bin').mkdir()
         (root / 'bin/xacro').write_text('#!/bin/sh\necho "<robot/>"\n')
         (root / 'bin/xacro').chmod(0o755)
-        for name in RESPAWNED | LEFT_DEAD:
+        for name in RESPAWNED | LEFT_DEAD | NAV2:
             executable = root / 'lib' / name
             executable.parent.mkdir(parents=True, exist_ok=True)
             starts = self.starts_dir / executable.name
@@ -65,8 +67,9 @@ class Stack:
             marker.touch()
             (root / 'share' / package / 'launch').mkdir(parents=True)
         (root / 'share/thornbots_nav/config').mkdir()
-        (root / 'share/thornbots_nav/config/route.yaml').write_text(
-            '/**:\n  ros__parameters:\n    unused: 0\n')
+        for name in ('route.yaml', 'nav2.yaml'):
+            (root / 'share/thornbots_nav/config' / name).write_text(
+                '/**:\n  ros__parameters:\n    unused: 0\n')
         (root / 'share/sentry_localization/launch/localization.launch.py').write_text(
             'from launch import LaunchDescription\n\n\n'
             'def generate_launch_description():\n    return LaunchDescription([])\n')
@@ -106,8 +109,9 @@ def start(tmp_path):
 
 
 def test_killed_nodes_restart_without_ending_the_launch(start):
-    stack = start()
+    stack = start('enable_lidar_tracker:=true')
     stack.wait(RESPAWNED | LEFT_DEAD, 1)
+    assert not stack.starts(*NAV2)
     for name in RESPAWNED | LEFT_DEAD:
         os.kill(stack.starts(name)[0], signal.SIGKILL)
     stack.wait(RESPAWNED, 2)
@@ -124,12 +128,26 @@ def test_killed_nodes_restart_without_ending_the_launch(start):
     assert 'SIGTERM' not in stack.log.read_text()  # every node ended on the first signal
 
 
+def test_a_killed_nav2_planner_restarts(start):
+    stack = start('nav_planner:=nav2')
+    stack.wait(NAV2, 1)
+    os.kill(stack.starts(*NAV2)[0], signal.SIGKILL)
+    stack.wait(NAV2, 2)
+    assert stack.process.poll() is None
+    assert len(stack.starts('thornbots_nav/waypoint_nav')) == 1
+
+
+def test_lidar_looks_start_the_tracker(start):
+    start('lidar_looks:=true').wait(['thornbots_pkg/lidar_tracker'], 1)
+
+
 def test_the_square_route_is_left_dead(start):
     stack = start('nav_route:=square')
     stack.wait(['thornbots_nav/waypoint_nav'], 1)
     os.kill(stack.starts('thornbots_nav/waypoint_nav')[0], signal.SIGKILL)
     time.sleep(3)
     assert stack.process.poll() is None
+    assert not stack.starts('thornbots_pkg/lidar_tracker')  # off by default
     assert len(stack.starts('thornbots_nav/waypoint_nav')) == 1
 
 
@@ -151,7 +169,7 @@ def test_restarts_are_capped_except_for_the_lidar_driver(monkeypatch):
     monkeypatch.setattr(launch_ros.actions, 'Node', RecordingNode)
     PythonLaunchDescriptionSource(
         str(PACKAGE / 'launch/auto.launch.py')).get_launch_description(LaunchContext())
-    assert set(limits) == RESPAWNED
+    assert set(limits) == RESPAWNED | NAV2
     assert limits.pop('sllidar_ros2/sllidar_node') == -1
     assert all(limit > 0 for limit in limits.values()), limits
 

@@ -17,6 +17,7 @@ localization backends are in
 | `pose_translator` | `/dji_serial_bridge/pose` | `/odom` (raw wheel odom), `/joint_states`. No TF. |
 | `odom_tf_broadcaster` | `/odom`, `/localization/odom` | raw `odom->root` and fused `nav_odom->odom` TF |
 | `lidar_self_filter` | `/scan_raw` | `/scan`, head blind sector blanked |
+| `lidar_tracker` (off by default) | `/scan`, `/map`, `/cv/target_state`, `/cv/panel_detections`, `/dji_serial_bridge/ref_sys` (team colour), TF | `/lidar/tracks` (robot tracks, `map` frame), `/lidar/markers` (rviz) |
 | `match_wifi_guard` | `/dji_serial_bridge/ref_sys` | opt-in host Wi-Fi disconnect request |
 | `mmm` | PING, `/scan`, `/odom`, `/joint_states`, referee team, `map->root` TF | PING, SLAM reset and localization save service; opt-in host shutdown request |
 | `mcb_relay` | `/localization/map_odom` (mapping/blank-map slam/none: `/localization/odom`), `/odom`, `/cv/target`, `/cv/target_state`, `/dji_serial_bridge/ref_sys`, `/dji_serial_bridge/ping_from_mcb` | `dji_serial_bridge_node`'s `~/relocalize`, `~/cv_target`, `~/target_state`, `/mcb/navigation_odom`; sets `type_c_based_patrol` on both |
@@ -24,7 +25,7 @@ localization backends are in
 | `target_selector` | `/cv/panel_detections`, `/dji_serial_bridge/ref_sys` (team colour) | `/cv/panel_detection` (one pick), `/cv/panel_polygon` (its corners), `/cv/robot_panels` (that robot's panels) |
 | `target_tracker` | `/cv/robot_panels` | `/cv/tracker/target_state` (`TargetState`, odom frame, armor model); `/cv/tracker/measurement` (`Header` of each detection folded in); `clock_ack_topic` if set (bench only) |
 | `target_manager` | `/cv/tracker/target_state` | `/cv/target_state` (assign/update/refresh/clear); optional consumed-input and no-send acknowledgments |
-| `point_to_cv_target` | `/cv/target_state`, `/dji_serial_bridge/ref_sys` | `/cv/target` (`CVTarget`, odom frame, idle look, only while no target is tracked); `tick_topic`, `state_ack_topic` if set (bench only) |
+| `point_to_cv_target` | `/cv/target_state`, `/dji_serial_bridge/ref_sys`; `/lidar/tracks` with `lidar_looks` | `/cv/target` (`CVTarget`, odom frame, idle look, only while no target is tracked); `tick_topic`, `state_ack_topic` if set (bench only) |
 
 `mcb_relay` forwards outgoing target state, idle looks and relocalization messages to the bridge;
 pose translation, target selection and aiming consume the incoming pose/referee
@@ -32,7 +33,10 @@ topics shown above. `auto.launch.py` starts the relay with
 `real_hardware:=true`; sim's `mcb_*` launches also start it explicitly. It
 also starts `waypoint_nav` with `real_hardware:=true` unless
 `enable_waypoint_nav:=false`; `nav_route:=square` selects its off-field
-[test square](../nav_pkg/README.md#square-test-route). The MCB follows its
+[test square](../nav_pkg/README.md#square-test-route). `nav_planner:=nav2` (default `fixed`)
+also starts `nav2_planner_host` and drives between the ends of the route on
+[Nav2 plans](../nav_pkg/README.md#nav2-planner); it needs `localization_mode:=amcl`, or `slam`
+with `load_map:=true`. The MCB follows its
 NAV_GOALs only with the remote's right switch up.
 `point_to_cv_target` runs in both modes because
 `/cv/target` idle looks also feed sim's `cv_head_aim`. The CV nodes each have an enable
@@ -67,10 +71,11 @@ On hardware, `auto.launch.py` handles a node that exits, for any reason, by itse
 
 | Node | On exit | Why |
 | --- | --- | --- |
-| `dji_serial_bridge`, `mcb_relay`, `pose_translator`, `odom_tf_broadcaster`, `robot_state_publisher`, `lidar_self_filter`, `target_selector`, `target_tracker`, `target_manager`, `point_to_cv_target`, `match_wifi_guard` | restarted after 2 s, at most 100 times per launch, then left dead | Each rebuilds its state from live input. A permanent fault costs one process start every 2 s for a few minutes and leaves the other nodes alone. The cap bounds the shared memory that killed nodes leave behind (about 0.5 MB each) |
+| `dji_serial_bridge`, `mcb_relay`, `pose_translator`, `odom_tf_broadcaster`, `robot_state_publisher`, `lidar_self_filter`, `lidar_tracker`, `target_selector`, `target_tracker`, `target_manager`, `point_to_cv_target`, `match_wifi_guard` | restarted after 2 s, at most 100 times per launch, then left dead | Each rebuilds its state from live input. A permanent fault costs one process start every 2 s for a few minutes and leaves the other nodes alone. The cap bounds the shared memory that killed nodes leave behind (about 0.5 MB each) |
 | `sllidar_node` | restarted after 2 s, without limit | It exits on purpose while scanning will not start, for example with the lidar unplugged |
 | `waypoint_nav`, `nav_route:=pipes` | restarted after 2 s, at most 100 times | It [joins the route](../nav_pkg/README.md#restarting-mid-game) where the robot is. Off the route it sends no goal and logs `NO NAV_GOAL`; the MCB holds the last goal |
 | `waypoint_nav`, `nav_route:=square` | left dead | A new process would start a new square at the robot's current position |
+| `nav2_planner_host` (`nav_planner:=nav2` only) | restarted after 2 s, at most 100 times | `waypoint_nav` finishes the plan it has. If it needs another one meanwhile, it drives the fixed route, or [holds position](../nav_pkg/README.md#nav2-planner) where that is blocked |
 | `mmm` | left dead | A new process would acknowledge a save for a session it no longer has. Restart the stack and map again |
 
 None of these ends the launch: a stack restart also drops detection and
@@ -295,7 +300,10 @@ or false. A shell inspecting the stack must use the same setting as the stack.
 `lidar_serial_port` and `lidar_baudrate` (`/dev/ttyUSB0`, `115200`) configure
 the RPLIDAR A2M8 on hardware. `lidar_inverted` (default `false` for the upright
 mount) sets the driver's `inverted`, which negates scan angles when enabled so
-the `lidar` frame stays z-up for rf2o, AMCL and slam_toolbox. If the driver
+the `lidar` frame stays z-up for rf2o, AMCL and slam_toolbox.
+`lidar_stamp_from_first_sample` (default `false`) sets the driver's
+[`stamp_from_first_sample`](../sllidar_ros2/README.md#scan-stamp); leave it off until the
+[LIDAR-stamp robot test](../docs/ROBOT_TESTS.md#lidar-and-camera). If the driver
 exits because scanning will not start, the launch restarts it every 2 s. The driver uses
 `angle_compensate: true` to
 keep a fixed angular grid (720 bins on the measured A2M8), required by
@@ -1032,6 +1040,46 @@ The filter compares scan-frame angles without TF. Negative bounds and sectors
 crossing scan zero are supported. Keep the simulated sensor mount and robot
 TF consistent when overriding the mount; sim uses this same filter.
 
+### lidar_tracker
+
+Tracks other robots all around us from `/scan`, for viewing in rviz or Foxglove.
+It commands nothing itself; `point_to_cv_target` can [look at its tracks](#lidar-looks).
+Start it with `enable_lidar_tracker:=true` or `lidar_looks:=true` on
+`auto.launch.py` (both default false). It needs a saved map (`localization_mode:=amcl`,
+or `slam` with `load_map:=true`); otherwise it publishes an empty array and a
+throttled warning, because a live map contains the robots too.
+
+- **Map rejection**: a return within `lidar_obstacle_margin_m` (0.25 m) of an
+  occupied cell, in unknown space or off the map is dropped. Localization has to be
+  right to within the margin: beyond it walls become false tracks. A robot that
+  close to a wall is not tracked.
+- **Clusters**: neighbouring returns 0.10-0.45 m wide. A smaller cluster within
+  0.4 m of a larger one is a fragment of the same robot. The scan plane cuts
+  robots at head height, where our own head is 0.19-0.39 m wide.
+- **Tracks**: nearest-neighbour association within 0.65 m and an alpha-beta
+  filter. A track without returns coasts for 0.5 s, holds still and expires after 4 s,
+  or, once checked, when that check does. Both outlast a look: our own [blind sector](#lidar_self_filter) covers the camera's
+  view, so the lidar never sees what the camera looks at. Position is the centroid of the
+  visible surface, not the chassis centre. Ids change after expiry.
+- **Smear**: a sweep during which the lidar turned further than
+  `max_lidar_rate_rad_s` (0.75, above the 0.5 rad/s idle look) allows is skipped; held
+  tracks are still published, predicted to the scan. Points are deskewed across the
+  sweep in measured order, which `sllidar` [publishes reversed](../sllidar_ros2/README.md)
+  unless `lidar_inverted`, except in simulation, where Gazebo captures every ray at the stamp.
+- **Time**: every lookup is at capture time. A scan waits up to 0.5 s for its TF. A sweep
+  that ends less than 0.04 s after the last one used is skipped, because position noise
+  over a tiny step reads as a huge speed. A stamp more than 0.5 s behind the last one is a
+  restarted clock and drops every track.
+
+Labels come from the camera, so a track is only ever as identified as the
+detector made it:
+
+| Label | Marker | Meaning |
+| --- | --- | --- |
+| `UNCHECKED` | yellow | The camera has not looked, or that look expired |
+| `ENEMY` | red | Within 0.65 m of the assigned `TargetState`. Kept until the track expires or a look finds no enemy |
+| `CHECKED_EMPTY` | blue | In view (0.35 rad of the camera axis, within 8 m) for an unbroken 0.6 s of live camera frames with no target assigned and no enemy panel detected. Lasts 10 s. A teammate, an obstacle missing from the map, or an enemy hidden from the camera |
+
 ### point_to_cv_target
 
 The MCB plans everything after tracking (propagation, spin handling, panel
@@ -1093,6 +1141,30 @@ muzzle TF, idle frames retain the last commanded point; with none (boot, or
 just after a team change) no `CV_TARGET` is sent until the TF arrives. Zone points are field coordinates transformed through
 `nav_odom -> odom` before publication; until that transform exists the point
 holds the muzzle bearing and never sends field coordinates as raw points.
+
+#### Lidar looks
+
+`lidar_looks:=true` on `auto.launch.py` (default false) lets an idle head look at
+[lidar tracks](#lidar_tracker) so the camera can confirm them. A track ranks below
+the last enemy and the hit hold and above the zone or hold look, so it never delays
+returning to an enemy or a firmware hit turn. It never fires or assigns a target:
+only the camera chain does.
+
+- **Which track**: `ENEMY` first, then one moving at 0.3 m/s or more, then the
+  nearest. It needs three supporting sweeps and to be within 8 m; `CHECKED_EMPTY`
+  tracks are skipped. The choice is kept until the track expires or is checked, or
+  an `ENEMY` track appears.
+- **The look**: the predicted track position at `idle_height_m`, turning at the same
+  `idle_rate_rad_s` cap as other idle looks. It re-aims when the bearing moved
+  0.25 rad (or `idle_switch_rad` if smaller), so the track stays inside the tracker's
+  0.35 rad look cone. An empty look of 0.6 s marks it checked and the head moves on.
+- **Time limit**: a look that takes longer than half a turn at `idle_rate_rad_s` plus 2 s
+  (8.3 s by default) is given up, and that track is skipped for 10 s. This happens when a
+  robot circles faster than the head turns or camera frames stop. Looking time adds up per
+  track until the head leaves it alone for 10 s, so dropouts, hits and looks at other
+  tracks don't restart it; a new target does. A look already begun may drift to 8.5 m.
+- **Data**: tracks convert from `map` to `odom` at their own stamp and are used for
+  0.5 s. Without a saved map there are none and idle looks are unchanged.
 
 The enemy zone is the other team's configured start, without a mirroring assumption.
 An optional `idle_zone` array `[x, y]` overrides that look point in field

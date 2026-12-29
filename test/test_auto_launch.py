@@ -43,12 +43,12 @@ def _nodes(entities):
             yield from _nodes(entity.get_sub_entities())
 
 
-def _resolve_real_hardware(value):
+def _resolve_real_hardware(value, **arguments):
     """Perform the declarations and normalisation in order, as a launch would."""
     from launch.actions import OpaqueFunction
 
     context = LaunchContext()
-    context.launch_configurations['real_hardware'] = value
+    context.launch_configurations.update(real_hardware=value, **arguments)
     description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
     for entity in description.entities:
         if isinstance(entity, DeclareLaunchArgument):
@@ -78,6 +78,22 @@ def test_unknown_real_hardware_spelling_is_rejected():
 
     with pytest.raises(InvalidConditionExpressionError):
         _resolve_real_hardware('yes')
+
+
+@pytest.mark.parametrize('arguments,started', [
+    ({}, False),
+    ({'nav_planner': 'nav2'}, True),
+    ({'nav_planner': 'nav2', 'localization_mode': 'slam', 'load_map': 'true'}, True),
+    ({'nav_planner': 'nav2', 'localization_mode': 'slam', 'load_map': 'false'}, False),
+    ({'nav_planner': 'nav2', 'nav_route': 'square'}, False),
+    ({'nav_planner': 'nav2', 'enable_waypoint_nav': 'false'}, False)])
+def test_nav2_runs_only_when_asked_for_and_usable(arguments, started):
+    context, nodes = _resolve_real_hardware('true', **arguments)
+    host, = [n for n in nodes if n.node_executable == 'nav2_planner_host']
+    assert host.condition.evaluate(context) == started
+    context, nodes = _resolve_real_hardware('false', **arguments)
+    host, = [n for n in nodes if n.node_executable == 'nav2_planner_host']
+    assert not host.condition.evaluate(context)
 
 
 def _parameters(context, node):
@@ -159,6 +175,19 @@ def test_selector_weights_reach_the_node_as_floats(weight, bonus):
     for name, expected in (('center_weight', weight), ('priority_class_bonus', bonus)):
         assert isinstance(parameters[name], float), name
         assert parameters[name] == float(expected)
+
+
+@pytest.mark.parametrize('arguments,expected', [
+    ({}, False), ({'lidar_stamp_from_first_sample': 'true'}, True)])
+def test_lidar_stamp_mode_reaches_the_driver_and_defaults_off(arguments, expected):
+    context = LaunchContext()
+    context.launch_configurations.update(arguments)
+    description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    for entity in description.entities:
+        if isinstance(entity, DeclareLaunchArgument):
+            entity.visit(context)
+    lidar, = [n for n in _nodes(description.entities) if n.node_executable == 'sllidar_node']
+    assert _parameters(context, lidar)['stamp_from_first_sample'] is expected
 
 
 def test_lidar_driver_respawns_after_a_failed_start(monkeypatch):
@@ -274,6 +303,13 @@ def test_reboot_recovery_setting_reaches_the_relay(arguments, recover):
 def test_dead_pod_setting_reaches_the_translator_as_a_float(arguments, std):
     value = _executable_parameters('pose_translator', arguments)['dead_odom_std']
     assert isinstance(value, float) and value == std
+
+
+@pytest.mark.parametrize('value', ['true', 'false'])
+def test_lidar_looks_reaches_the_aiming_node(value):
+    parameters = _executable_parameters('point_to_cv_target', {'lidar_looks': value})
+    assert parameters['lidar_looks'] is (value == 'true')
+    assert _executable_parameters('point_to_cv_target', {})['lidar_looks'] is False
 
 
 def _camera_includes(entities):
