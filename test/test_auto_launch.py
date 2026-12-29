@@ -261,6 +261,35 @@ def test_practice_team_reaches_the_idle_look(team):
     assert parameters['explicit_team'] == team
 
 
+def _executable_parameters(executable, arguments):
+    context = LaunchContext()
+    context.launch_configurations.update(arguments)
+    description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    for entity in description.entities:
+        if isinstance(entity, DeclareLaunchArgument):
+            entity.visit(context)
+    node, = [n for n in _nodes(description.entities) if n.node_executable == executable]
+    return _parameters(context, node)
+
+
+@pytest.mark.parametrize('team', ['', 'red', 'blue'])
+def test_practice_team_reaches_the_relay(team):
+    assert _executable_parameters(
+        'mcb_relay', {'seed_explicit_team': team})['explicit_team'] == team
+
+
+@pytest.mark.parametrize('arguments,recover', [
+    ({}, False), ({'recover_after_mcb_reboot': 'true'}, True)])
+def test_reboot_recovery_setting_reaches_the_relay(arguments, recover):
+    assert _executable_parameters('mcb_relay', arguments)['recover_after_reboot'] is recover
+
+
+@pytest.mark.parametrize('arguments,std', [({}, 0.0), ({'dead_odom_std': '10'}, 10.0)])
+def test_dead_pod_setting_reaches_the_translator_as_a_float(arguments, std):
+    value = _executable_parameters('pose_translator', arguments)['dead_odom_std']
+    assert isinstance(value, float) and value == std
+
+
 def _camera_includes(entities):
     from launch.actions import GroupAction, IncludeLaunchDescription
     for entity in entities:

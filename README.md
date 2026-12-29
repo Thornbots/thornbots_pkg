@@ -442,6 +442,19 @@ position and velocity, everything else zero. It has to be non-zero so the
 navigation EKF can weight `/scan_odom` (rf2o) against the raw POSE input.
 Unset fields (z, roll, pitch, yaw) stay 0; `odom0_config` in `ekf.yaml`
 fuses the adapter's explicit fixed navigation heading and excludes raw position.
+
+While the pods are unreadable the firmware holds its last `x/y/vel` and sends
+[`odom_status`](../ros2_dji_serial_bridge/UART_PROTOCOL.md#pose-id2--chassis-pose-and-gimbal-angles)
+2. `dead_odom_std` (default 0: keep 1 cm; also an `auto.launch.py` argument) sets the xy
+position and velocity stddev for those samples only, so a large value such as 10 leaves the
+EKF on rf2o. Keep it at 0 until rf2o's prior is fixed: in six simulated 6 s freezes per
+setting, 10 cut the peak navigation error during the freeze from about 0.18 m to 0.09-0.13 m,
+but no run had correct fixes again 11 s after the pods caught up, against four of six at 0.
+Values, stamps and joints pass through unchanged. Codes 1 and 3 carry live
+drivetrain odometry and keep the normal covariance. rf2o reads `/odom` motion as its
+scan-match prior and ignores covariance, so this does not stop it using frozen motion, or
+the raw step when the pods catch up.
+
 The adapter does not transform `/odom` yaw through EKF-derived TF. Its fused
 navigation pose is `nav_odom`; it does not replace raw `/odom` or
 `odom->root`.
@@ -909,11 +922,56 @@ fix. With `use_rf2o:=true` the trigger is therefore 0.1 to 0.35 m, so
 the MCB gets its field start and not small later corrections.
 The fallback shares input freshness and fresh-input retries. A clock reset or >1 m raw
 step clears history and startup state. The startup prior only rejects an implausible
-first fix; subsequent corrections use absolute map poses. A wrong AMCL basin
+first fix: AMCL once settled [about 9 m away with a small
+covariance](../docs/investigations/absolute-relocalize-2026-11-11.html). Subsequent corrections use absolute map poses. A wrong AMCL basin
 stays unlocalized until the source recovers or an operator resets localization. Covariance must be finite and positive
 semidefinite. Inputs rejected by the map-pose contract never produce fixes.
 A rejected >1 m jump requires a subsequent plausible pose or operator recovery;
 there is no automatic acceptance of a large new global origin.
+
+An MCB reboot restarts raw odometry at zero wherever the robot is, so away from the start
+the team-start prior rejects every correct fix. With `recover_after_reboot` (default false; `auto.launch.py`
+`recover_after_mcb_reboot`), a >1 m raw step after an accepted fix also allows
+a first fix within `max_reboot_error_m` (0.5 m) of either
+
+- the last held navigation position: raw odometry restarted there. `reboot_coast_s`
+  (default 0) widens this by that many seconds of the last speed, for rolling while the
+  MCB was down; or
+- the last held offset: raw odometry kept its origin, as when frozen pods catch up.
+
+Every other startup gate still applies. Before the first accepted fix, and after a clock
+reset, only the team start counts, so a wrong first fix is rejected as before. A relay that
+restarts together with the MCB has no last position and also needs the team start. A
+reboot within 1 m of raw zero is not seen as a reset; normal corrections handle it unless
+the offset error exceeds the 1.0 m jump gate.
+
+**It is off because an MCB reboot loses the heading and nothing restores it.** The MCB zeroes its
+IMU yaw at boot and assumes the head faces +y. If the head faced anywhere else, POSE yaw, the
+pod axes and the drive axes are all turned from the field by that angle. RELOCALIZE corrects only
+position, and the first one lets auto-drive move, so the robot can drive the wrong way. With
+recovery off it stays parked, unless it rebooted near enough to its start to pass the start gate.
+The simulator feeds true yaw through a reboot, so its runs do not show this.
+
+Before turning it on:
+
+1. Heading must be restored or checked after a reboot, before the first RELOCALIZE.
+2. The reboot-heading check in [ROBOT_TESTS](../docs/ROBOT_TESTS.md#parked-localization) must pass
+   on the robot, including an MCB-only reset: a full power cycle also restarts the Jetson, which
+   leaves the relay no last position to recover from.
+3. Operators must know its limit: recovery never expires and cannot tell that the robot was carried
+   while the MCB was down. A robot put back at its start while AMCL still reported the old spot
+   resumed 3.7 m wrong. A time limit would not help, since that fix is accepted about 0.1 s after
+   odometry returns. Restart localization after moving a robot by hand.
+
+This recovers a parked robot, not reliably a moving one. A silent MCB leaves the EKF
+coasting on its last velocity, and the raw step reaches rf2o as a false motion prior, so
+navigation jumps by metres and AMCL must pull the map pose back. In simulation the map
+was 0.2 to 2.7 m wrong 4 to 10 s after the MCB returned from a reboot at 2 m/s, at least
+2 m in five of six runs. That is why `reboot_coast_s` is 0: no fix is safer than one that wrong.
+
+`explicit_team` (`seed_explicit_team`) sets the team start without a referee, until a
+REF_SYS with a nonzero robot ID arrives. It opens only this gate: AMCL and saved-map SLAM
+still [wait for a referee](../sentry_localization/README.md#initial-field-position).
 
 `/mcb/navigation_odom` estimates firmware's **held** position: raw odometry plus
 the last sent offset after predicted application time. It is stamped with raw

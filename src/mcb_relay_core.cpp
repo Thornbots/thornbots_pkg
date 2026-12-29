@@ -20,18 +20,44 @@
 namespace thornbots_pkg
 {
 
+void Relocalizer::reset_odom(const OdomSample & next)
+{
+  const OdomSample & last = odom_.back();
+  if (next.t < last.t || !p_.recover_after_reboot) {
+    recovery_.reset();
+  } else if (last_sent_t_) {
+    recovery_ = Recovery{sent_offset_x_, sent_offset_y_,
+      last.x + sent_offset_x_ - next.x, last.y + sent_offset_y_ - next.y,
+      p_.max_reboot_error_m + p_.reboot_coast_s * std::hypot(last.vx, last.vy)};
+  } else if (recovery_) {  // reset again before a fix was accepted
+    recovery_->new_x += last.x - next.x;
+    recovery_->new_y += last.y - next.y;
+  }
+  odom_.clear();
+  last_sent_t_.reset();
+  has_prior_ = false;
+  sent_offset_x_ = sent_offset_y_ = 0.0;
+  resends_left_ = 0;
+  last_loc_t_.reset();
+  startup_t_.reset();
+}
+
+bool Relocalizer::plausible_start(double offset_x, double offset_y) const
+{
+  const auto within = [&](double x, double y, double radius) {
+      return std::hypot(offset_x - x, offset_y - y) <= radius;
+    };
+  return (start_ && within(start_->first, start_->second, p_.max_start_error_m)) ||
+         (recovery_ && (within(recovery_->same_x, recovery_->same_y, p_.max_reboot_error_m) ||
+         within(recovery_->new_x, recovery_->new_y, recovery_->radius_m)));
+}
+
 void Relocalizer::add_odom(double t, double x, double y, double vx, double vy)
 {
   if (!odom_.empty() && (t < odom_.back().t ||
     std::hypot(x - odom_.back().x, y - odom_.back().y) > 1.0))
   {
-    odom_.clear();  // clock reset or raw odometry discontinuity
-    last_sent_t_.reset();
-    has_prior_ = false;
-    sent_offset_x_ = sent_offset_y_ = 0.0;
-    resends_left_ = 0;
-    last_loc_t_.reset();
-    startup_t_.reset();
+    reset_odom({t, x, y, vx, vy});  // clock reset or raw odometry discontinuity
   }
   odom_.push_back({t, x, y, vx, vy});
   while (!odom_.empty() && odom_.front().t < t - p_.history_s) {
@@ -109,9 +135,7 @@ std::optional<RelocalizeCommand> Relocalizer::decide(
   double dy = loc_y + s * rx + c * ry - raw_y;
   double error = std::hypot(dx - sent_offset_x_, dy - sent_offset_y_);
   if (p_.absolute_policy && !last_sent_t_) {
-    if (!start_ || std::hypot(loc_x-at_loc->first-start_->first,
-      loc_y-at_loc->second-start_->second) > p_.max_start_error_m)
-    {
+    if (!plausible_start(loc_x - at_loc->first, loc_y - at_loc->second)) {
       startup_t_.reset();
       return std::nullopt;
     }
@@ -136,6 +160,7 @@ std::optional<RelocalizeCommand> Relocalizer::decide(
     dx = sent_offset_x_ + scale * (dx - sent_offset_x_);
     dy = sent_offset_y_ + scale * (dy - sent_offset_y_);
   }
+  recovery_.reset();
   has_prior_ = last_sent_t_.has_value();
   prior_offset_x_ = sent_offset_x_; prior_offset_y_ = sent_offset_y_;
   last_sent_t_ = now;
