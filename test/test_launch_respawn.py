@@ -23,7 +23,8 @@ RESPAWNED = {
     'thornbots_pkg/target_selector', 'thornbots_pkg/target_tracker',
     'thornbots_pkg/target_manager', 'thornbots_pkg/point_to_cv_target',
     'thornbots_pkg/pose_translator', 'thornbots_pkg/odom_tf_broadcaster',
-    'thornbots_pkg/lidar_self_filter', 'thornbots_pkg/match_wifi_guard',
+    'thornbots_pkg/lidar_self_filter', 'thornbots_pkg/lidar_tracker',
+    'thornbots_pkg/match_wifi_guard',
     'robot_state_publisher/robot_state_publisher', 'sllidar_ros2/sllidar_node',
     'thornbots_nav/waypoint_nav',
 }
@@ -108,7 +109,7 @@ def start(tmp_path):
 
 
 def test_killed_nodes_restart_without_ending_the_launch(start):
-    stack = start()
+    stack = start('enable_lidar_tracker:=true')
     stack.wait(RESPAWNED | LEFT_DEAD, 1)
     assert not stack.starts(*NAV2)
     for name in RESPAWNED | LEFT_DEAD:
@@ -136,12 +137,17 @@ def test_a_killed_nav2_planner_restarts(start):
     assert len(stack.starts('thornbots_nav/waypoint_nav')) == 1
 
 
+def test_lidar_looks_start_the_tracker(start):
+    start('lidar_looks:=true').wait(['thornbots_pkg/lidar_tracker'], 1)
+
+
 def test_the_square_route_is_left_dead(start):
     stack = start('nav_route:=square')
     stack.wait(['thornbots_nav/waypoint_nav'], 1)
     os.kill(stack.starts('thornbots_nav/waypoint_nav')[0], signal.SIGKILL)
     time.sleep(3)
     assert stack.process.poll() is None
+    assert not stack.starts('thornbots_pkg/lidar_tracker')  # off by default
     assert len(stack.starts('thornbots_nav/waypoint_nav')) == 1
 
 

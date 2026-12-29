@@ -97,6 +97,11 @@ def generate_launch_description():
         'lidar_inverted', default_value='false',
         description='Lidar mounted upside down: sllidar negates scan angles so '
         'the scan frame stays z-up. Only used when real_hardware:=true.')
+    lidar_stamp_from_first_sample_arg = DeclareLaunchArgument(
+        'lidar_stamp_from_first_sample', default_value='false',
+        description="sllidar's stamp_from_first_sample: stamp scans with the SDK's estimate of "
+        "the sweep's first sample instead of the read's start. Changing it means measuring "
+        'scan_pose_time_offset_s again. Only used when real_hardware:=true.')
     lidar_x_arg = DeclareLaunchArgument(
         'lidar_x', default_value='-0.105', description='Lidar X in head frame, meters.')
     lidar_y_arg = DeclareLaunchArgument(
@@ -487,6 +492,8 @@ def generate_launch_description():
                 LaunchConfiguration('cv_target_publish_rate_hz'), value_type=float
             ),
             'idle_direction': LaunchConfiguration('idle_direction'),
+            'lidar_looks': ParameterValue(
+                LaunchConfiguration('lidar_looks'), value_type=bool),
             'red_start_x': ParameterValue(
                 LaunchConfiguration('red_start_x'), value_type=float),
             'red_start_y': ParameterValue(
@@ -603,6 +610,8 @@ def generate_launch_description():
             ),
             'frame_id': 'lidar',
             'inverted': ParameterValue(LaunchConfiguration('lidar_inverted'), value_type=bool),
+            'stamp_from_first_sample': ParameterValue(
+                LaunchConfiguration('lidar_stamp_from_first_sample'), value_type=bool),
             'angle_compensate': True,
             'use_sim_time': use_sim_time,
         }],
@@ -625,6 +634,35 @@ def generate_launch_description():
                 LaunchConfiguration('lidar_blind_angle_end'), value_type=float),
         }],
         additional_env=shm_env,
+        **respawn,
+    )
+
+    # Reaches the head only through point_to_cv_target's lidar_looks.
+    lidar_tracker_node = Node(
+        package='thornbots_pkg',
+        executable='lidar_tracker',
+        name='lidar_tracker',
+        output='screen',
+        condition=IfCondition(PythonExpression([
+            "'true' in ('", LaunchConfiguration('enable_lidar_tracker'), "', '",
+            LaunchConfiguration('lidar_looks'), "')"])),
+        parameters=[{
+            'use_sim_time': use_sim_time,
+            'saved_map': ParameterValue(PythonExpression(absolute_navigation), value_type=bool),
+            'odom_frame': LaunchConfiguration('aim_frame'),
+            # Gazebo captures every ray at the scan stamp.
+            'scan_is_instantaneous': ParameterValue(use_sim_time, value_type=bool),
+            # sllidar reverses the rays of a lidar that is not inverted.
+            'rays_reversed': ParameterValue(PythonExpression([
+                "'", LaunchConfiguration('lidar_inverted'), "'.lower() != 'true'"]),
+                value_type=bool),
+            'target_state_topic': LaunchConfiguration('target_state_topic'),
+            'panel_array_topic': LaunchConfiguration('panel_array_topic'),
+            'ref_sys_topic': LaunchConfiguration('ref_sys_topic'),
+            'lidar_obstacle_margin_m': ParameterValue(
+                LaunchConfiguration('lidar_obstacle_margin_m'), value_type=float),
+        }],
+        additional_env=udp_env,
         **respawn,
     )
 
@@ -837,6 +875,7 @@ def generate_launch_description():
             'amcl_initial_yaw', default_value='0.0',
             description='Deprecated; AMCL root starts heading-fixed at yaw zero'),
         lidar_serial_port_arg, lidar_baudrate_arg, lidar_inverted_arg,
+        lidar_stamp_from_first_sample_arg,
         lidar_x_arg, lidar_y_arg, lidar_z_arg, lidar_yaw_arg,
         lidar_blind_angle_start_arg, lidar_blind_angle_end_arg,
         odom_frame_arg, aim_frame_arg, dds_transport_arg,
@@ -851,6 +890,17 @@ def generate_launch_description():
         center_weight_arg, priority_class_bonus_arg, priority_class_ids_arg,
         enable_target_tracker_arg, target_state_topic_arg,
         DeclareLaunchArgument('enable_target_manager', default_value='true'),
+        DeclareLaunchArgument('enable_lidar_tracker', default_value='false',
+                              choices=['true', 'false'],
+                              description='Publish robot tracks seen by the lidar on '
+                              '/lidar/tracks and /lidar/markers. Needs a saved map.'),
+        DeclareLaunchArgument('lidar_looks', default_value='false',
+                              choices=['true', 'false'],
+                              description='With no target, turn the head to look at lidar '
+                              'tracks the camera has not checked. Starts lidar_tracker.'),
+        DeclareLaunchArgument('lidar_obstacle_margin_m', default_value='0.25',
+                              description='lidar_tracker: scan points this close to an occupied '
+                              'saved-map cell are obstacle, not robot, metres.'),
         DeclareLaunchArgument('confidence_decay_tau_s', default_value='0.60',
                               description='Shared tracker/manager capture-confidence decay.'),
         tf_max_wait_s_arg, pose_latency_s_arg, camera_latency_s_arg,
@@ -861,7 +911,7 @@ def generate_launch_description():
             target_selector_node, target_tracker_node, target_manager_node,
             point_to_cv_target_node,
             camera_launch_include,
-            lidar_node, lidar_self_filter_node,
+            lidar_node, lidar_self_filter_node, lidar_tracker_node,
             odom_tf_broadcaster_node,
             robot_state_publisher_node,
             localization_launch_include,

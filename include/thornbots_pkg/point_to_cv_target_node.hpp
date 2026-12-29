@@ -27,10 +27,12 @@
 
 #include <functional>
 #include <memory>
+#include <deque>
 #include <optional>
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "dji_serial_bridge/msg/cv_target.hpp"
 #include "dji_serial_bridge/msg/ref_sys_status.hpp"
@@ -41,6 +43,8 @@
 #include "std_msgs/msg/u_int32.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
+#include "thornbots_pkg/lidar_tracker_core.hpp"
+#include "thornbots_pkg/msg/lidar_track_array.hpp"
 #include "thornbots_pkg/point_to_cv_target_core.hpp"
 
 namespace thornbots_pkg
@@ -54,6 +58,9 @@ public:
 protected:
   void on_target_state(dji_serial_bridge::msg::TargetState::ConstSharedPtr msg);
   void on_ref_sys(const dji_serial_bridge::msg::RefSysStatus & msg);
+  void on_lidar_tracks(msg::LidarTrackArray::ConstSharedPtr msg);
+  // The odom track to look at now, or nullopt.
+  std::optional<lidar::Track> lidar_look(const rclcpp::Time & now, const Vector3d & gun);
   void check_timeout();
   void on_publish_tick();
 
@@ -82,6 +89,10 @@ protected:
   std::optional<Vector3d> idle_zone_;
   double idle_height_m_, idle_rate_rad_s_, idle_switch_rad_;
   std::optional<Vector3d> last_sent_point_;
+  // lidar_looks: arrays waiting for their capture-time TF, then the newest one in odom.
+  std::deque<msg::LidarTrackArray::ConstSharedPtr> pending_tracks_;
+  std::vector<lidar::Track> tracks_;
+  lidar::LookPicker picker_;
 
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
@@ -102,6 +113,7 @@ private:
   rclcpp::Publisher<std_msgs::msg::UInt32>::SharedPtr fallback_pub_;
   rclcpp::Subscription<dji_serial_bridge::msg::TargetState>::SharedPtr target_state_sub_;
   rclcpp::Subscription<dji_serial_bridge::msg::RefSysStatus>::SharedPtr ref_sys_sub_;
+  rclcpp::Subscription<msg::LidarTrackArray>::SharedPtr tracks_sub_;
   void start_timers(double publish_rate_hz);
   rclcpp::TimerBase::SharedPtr watchdog_timer_, publish_timer_;
   rclcpp::Subscription<rosgraph_msgs::msg::Clock>::SharedPtr epoch_clock_sub_;

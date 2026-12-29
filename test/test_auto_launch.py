@@ -177,6 +177,19 @@ def test_selector_weights_reach_the_node_as_floats(weight, bonus):
         assert parameters[name] == float(expected)
 
 
+@pytest.mark.parametrize('arguments,expected', [
+    ({}, False), ({'lidar_stamp_from_first_sample': 'true'}, True)])
+def test_lidar_stamp_mode_reaches_the_driver_and_defaults_off(arguments, expected):
+    context = LaunchContext()
+    context.launch_configurations.update(arguments)
+    description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    for entity in description.entities:
+        if isinstance(entity, DeclareLaunchArgument):
+            entity.visit(context)
+    lidar, = [n for n in _nodes(description.entities) if n.node_executable == 'sllidar_node']
+    assert _parameters(context, lidar)['stamp_from_first_sample'] is expected
+
+
 def test_lidar_driver_respawns_after_a_failed_start(monkeypatch):
     import launch_ros.actions
 
@@ -288,6 +301,13 @@ def test_reboot_recovery_setting_reaches_the_relay(arguments, recover):
 def test_dead_pod_setting_reaches_the_translator_as_a_float(arguments, std):
     value = _executable_parameters('pose_translator', arguments)['dead_odom_std']
     assert isinstance(value, float) and value == std
+
+
+@pytest.mark.parametrize('value', ['true', 'false'])
+def test_lidar_looks_reaches_the_aiming_node(value):
+    parameters = _executable_parameters('point_to_cv_target', {'lidar_looks': value})
+    assert parameters['lidar_looks'] is (value == 'true')
+    assert _executable_parameters('point_to_cv_target', {})['lidar_looks'] is False
 
 
 def _camera_includes(entities):
