@@ -291,3 +291,117 @@ TEST(LidarTracker, MissingCameraActivityDoesNotMarkEmpty)
   look(tracker, 0, 1, false);
   EXPECT_EQ(tracker.snapshot(1)[0].label, Label::Unchecked);
 }
+
+namespace
+{
+using thornbots_pkg::lidar::LookPicker;
+using thornbots_pkg::lidar::Track;
+Track seen(uint32_t id, Point position, Label label = Label::Unchecked, Point velocity = {})
+{
+  Track t;
+  t.id = id; t.position = position; t.velocity = velocity; t.label = label; t.hits = 3;
+  return t;
+}
+}  // namespace
+TEST(LookPicker, RanksEnemyThenMovingThenNearest)
+{
+  const auto near = seen(1, {1, 0}), farther = seen(2, {2, 0});
+  const auto moving = seen(3, {4, 0}, Label::Unchecked, {-0.5, 0});
+  const auto enemy = seen(4, {6, 0}, Label::Enemy);
+  EXPECT_EQ(LookPicker().pick({farther, near}, {}, 0, 8)->id, 1U);
+  EXPECT_EQ(LookPicker().pick({farther, near}, {3, 0}, 0, 8)->id, 2U);
+  EXPECT_EQ(LookPicker().pick({near, moving}, {}, 0, 8)->id, 3U);
+  EXPECT_EQ(LookPicker().pick({near, moving, enemy}, {}, 0, 8)->id, 4U);
+}
+TEST(LookPicker, SkipsCheckedNewAndDistantTracks)
+{
+  auto fresh = seen(1, {1, 0}); fresh.hits = 2;
+  EXPECT_FALSE(LookPicker().pick(
+      {fresh, seen(2, {2, 0}, Label::CheckedEmpty), seen(3, {8.1, 0})}, {}, 0, 8));
+  EXPECT_FALSE(LookPicker().pick({}, {}, 0, 8));
+}
+TEST(LookPicker, FinishesALookBeforeMovingOn)
+{
+  LookPicker picker;
+  EXPECT_EQ(picker.pick({seen(1, {2, 0})}, {}, 0, 8)->id, 1U);
+  // Neither a nearer nor a moving track interrupts; an enemy does.
+  EXPECT_EQ(picker.pick(
+      {seen(1, {2, 0}), seen(2, {1, 0}, Label::Unchecked, {1, 0})}, {}, 0, 8)->id, 1U);
+  EXPECT_EQ(picker.pick(
+      {seen(1, {2, 0}, Label::CheckedEmpty), seen(2, {1, 0}), seen(3, {3, 0})}, {}, 0, 8)->id, 2U);
+  EXPECT_EQ(picker.pick({seen(2, {1, 0}), seen(4, {5, 0}, Label::Enemy)}, {}, 0, 8)->id, 4U);
+  EXPECT_EQ(picker.pick({seen(2, {1, 0})}, {}, 0, 8)->id, 2U);
+}
+TEST(LookPicker, GivesUpAnUnfinishedLookAndRetriesLater)
+{
+  LookPicker picker;
+  const auto stuck = seen(1, {1, 0}), other = seen(2, {2, 0});
+  for (int t = 0; t <= 8; ++t) {EXPECT_EQ(picker.pick({stuck, other}, {}, t, 8)->id, 1U) << t;}
+  EXPECT_EQ(picker.pick({stuck, other}, {}, 8.1, 8)->id, 2U);
+  EXPECT_FALSE(picker.pick({stuck}, {}, 9, 8));  // alone, it still gets no look: back to the zone
+  EXPECT_FALSE(picker.pick({stuck}, {}, 18, 8));
+  EXPECT_EQ(picker.pick({stuck}, {}, 18.2, 8)->id, 1U);
+  // An enemy label does not extend a look either: it stays on when camera frames stop.
+  const auto enemy = seen(1, {1, 0}, Label::Enemy);
+  EXPECT_TRUE(picker.pick({enemy}, {}, 26, 8));
+  EXPECT_FALSE(picker.pick({enemy}, {}, 26.3, 8));
+}
+TEST(LookPicker, DropoutsAndPausesDoNotRestartALook)
+{
+  // 40 Hz with the track missing for one tick a second, or out past 8 m on every other.
+  for (const bool at_the_edge : {false, true}) {
+    LookPicker picker;
+    int looking = 0;
+    for (int i = 0; i < 12000; ++i) {
+      std::vector<Track> tracks;
+      if (at_the_edge) {
+        tracks.push_back(seen(1, {i % 2 ? 7.98 : 8.02, 0}));
+      } else if (i % 40) {
+        tracks.push_back(seen(1, {3, 0}));
+      }
+      looking += picker.pick(tracks, {}, i * 0.025, 8.3).has_value();
+    }
+    EXPECT_LT(looking * 0.025, 145.0) << at_the_edge;  // 8.3 s of every 18.3
+    EXPECT_GT(looking * 0.025, 130.0) << at_the_edge;
+  }
+  // A hit every 5 s takes the head for 2 s each time.
+  LookPicker picker;
+  const auto track = seen(1, {1, 0});
+  int looked = 0;
+  for (int i = 0; i < 1000; ++i) {
+    const double t = i * 0.1;
+    if (std::fmod(t, 5) < 1.95) {picker.pause(); continue;}
+    looked += picker.pick({track}, {}, t, 8).has_value();
+  }
+  EXPECT_LT(looked, 400);
+}
+TEST(LookPicker, EachTrackHasItsOwnTimeWhenTheLookSwitches)
+{
+  LookPicker picker;
+  const auto near = seen(1, {1, 0}), enemy = seen(2, {5, 0}, Label::Enemy);
+  for (int t = 0; t <= 5; ++t) {EXPECT_EQ(picker.pick({near}, {}, t, 8)->id, 1U);}
+  for (int t = 6; t <= 13; ++t) {EXPECT_EQ(picker.pick({near, enemy}, {}, t, 8)->id, 2U) << t;}
+  EXPECT_EQ(picker.pick({near, enemy}, {}, 14, 8)->id, 2U);  // its 8 s began at 6
+  EXPECT_EQ(picker.pick({near, enemy}, {}, 14.1, 8)->id, 1U);  // 6 s were used before
+  EXPECT_EQ(picker.pick({near, enemy}, {}, 16, 8)->id, 1U);
+  EXPECT_FALSE(picker.pick({near, enemy}, {}, 16.2, 8));
+}
+TEST(LookPicker, ATargetARestAndAClockRestartEachGiveAFullLook)
+{
+  LookPicker picker;
+  const auto track = seen(1, {1, 0});
+  const auto spend = [&](double from) {
+      EXPECT_TRUE(picker.pick({track}, {}, from, 8));
+      EXPECT_TRUE(picker.pick({track}, {}, from + 8, 8));
+      EXPECT_FALSE(picker.pick({track}, {}, from + 8.1, 8));
+    };
+  spend(0);
+  picker.pause();
+  EXPECT_FALSE(picker.pick({track}, {}, 8.2, 8));
+  picker.reset();
+  spend(8.3);
+  EXPECT_TRUE(picker.pick({track}, {}, 1, 8));
+  picker.pick({}, {}, 5, 8);
+  picker.pause();
+  spend(20);  // left alone for over 10 s
+}

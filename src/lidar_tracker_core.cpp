@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -244,5 +245,54 @@ void Tracker::camera(
       t.label_until = stamp + parameters_.checked_keep_s;
     }
   }
+}
+std::optional<Track> LookPicker::pick(
+  const std::vector<Track> & tracks, Point self, double now, double max_look_s)
+{
+  constexpr uint32_t kMinHits = 3;  // one or two sweeps can be a localization glitch
+  constexpr double kMovingMps = 0.3;
+  const double max_range = Parameters{}.look_range;
+  constexpr double kRangeHysteresis = 0.5;  // a look already begun may drift this far out
+  if (now < last_now_) {reset();}
+  const double elapsed = paused_ ? 0.0 : now - last_now_;
+  last_now_ = now;
+  paused_ = false;
+  for (auto it = looks_.begin(); it != looks_.end(); ) {
+    const bool done = now > it->second.skip_until &&
+      now - it->second.last > Parameters{}.checked_keep_s;
+    it = done ? looks_.erase(it) : std::next(it);
+  }
+  if (current_) {
+    auto & look = looks_[*current_];
+    look.used += elapsed;
+    look.last = now;
+    if (look.used > max_look_s) {
+      look = {0.0, now, now + Parameters{}.checked_keep_s};
+      current_.reset();
+    }
+  }
+  const Track * best = nullptr;
+  const Track * current = nullptr;
+  std::pair<int, double> best_rank;
+  for (const auto & t : tracks) {
+    const double range = distance(t.position, self);
+    const auto look = looks_.find(t.id);
+    const bool begun = look != looks_.end();
+    if (t.label == Label::CheckedEmpty || t.hits < kMinHits ||
+      range > max_range + (begun ? kRangeHysteresis : 0.0) ||
+      (begun && now <= look->second.skip_until)) {continue;}
+    // Any speed above the gate, approaching included, beats standing still.
+    const bool moving = std::hypot(t.velocity.x, t.velocity.y) >= kMovingMps;
+    const std::pair<int, double> rank{t.label == Label::Enemy ? 0 : moving ? 1 : 2, range};
+    if (!best || rank < best_rank) {best = &t; best_rank = rank;}
+    if (current_ && t.id == *current_) {current = &t;}
+  }
+  if (current && (current->label == Label::Enemy || best->label != Label::Enemy)) {
+    best = current;
+  }
+  if (!best) {current_.reset(); return std::nullopt;}
+  current_ = best->id;
+  looks_[best->id].last = now;
+  return *best;
 }
 }  // namespace thornbots_pkg::lidar

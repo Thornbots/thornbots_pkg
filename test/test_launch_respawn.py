@@ -125,6 +125,10 @@ def test_killed_nodes_restart_without_ending_the_launch(start):
     assert 'SIGTERM' not in stack.log.read_text()  # every node ended on the first signal
 
 
+def test_lidar_looks_start_the_tracker(start):
+    start('lidar_looks:=true').wait(['thornbots_pkg/lidar_tracker'], 1)
+
+
 def test_the_square_route_is_left_dead(start):
     stack = start('nav_route:=square')
     stack.wait(['thornbots_nav/waypoint_nav'], 1)
