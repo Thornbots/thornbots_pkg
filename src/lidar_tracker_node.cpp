@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "dji_serial_bridge/msg/panel_detection_array.hpp"
+#include "dji_serial_bridge/msg/ref_sys_status.hpp"
 #include "dji_serial_bridge/msg/target_state.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -38,6 +39,7 @@
 #include "thornbots_pkg/lidar_tracker_core.hpp"
 #include "thornbots_pkg/lidar_tracker_node.hpp"
 #include "thornbots_pkg/msg/lidar_track_array.hpp"
+#include "thornbots_pkg/target_selector_core.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
 namespace thornbots_pkg
@@ -97,6 +99,16 @@ public:
       declare_parameter("panel_array_topic", std::string("/cv/panel_detections")), 10,
       [this](dji_serial_bridge::msg::PanelDetectionArray::ConstSharedPtr m) {
         camera_stamp_ = rclcpp::Time(m->header.stamp).seconds();
+        for (const auto & panel : m->detections) {
+          if (!is_excluded_by_team(panel.class_id, blue_team_)) {
+            enemy_panel_stamp_ = camera_stamp_;
+          }
+        }
+      });
+    ref_sys_sub_ = create_subscription<dji_serial_bridge::msg::RefSysStatus>(
+      declare_parameter("ref_sys_topic", std::string("/dji_serial_bridge/ref_sys")),
+      rclcpp::SensorDataQoS(), [this](dji_serial_bridge::msg::RefSysStatus::ConstSharedPtr m) {
+        blue_team_ = team_from_ref_sys(m->robot_id, m->is_on_blue_team);
       });
     target_sub_ = create_subscription<dji_serial_bridge::msg::TargetState>(
       declare_parameter("target_state_topic", std::string("/cv/target_state")), 10,
@@ -149,9 +161,11 @@ private:
     if (end.seconds() > sweep_start &&
       !lidar::sweep_is_still(*headings, sweep_start, end.seconds(), max_rate_))
     {
-      // Held tracks stay published (predicted, last_return unchanged).
+      // Held tracks stay published (predicted, last_return unchanged), and the camera
+      // may have looked away from one.
       RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 5000,
         "Skipping a sweep: the lidar was turning too fast");
+      label(end);
       publish(tracker_.snapshot(end.seconds()), end);
       return true;
     }
@@ -226,8 +240,13 @@ private:
           enemy = lidar::Point{p.x(), p.y()};
         }
       }
+      // An enemy panel without an assigned target (the target nodes are off, restarting or
+      // undecided) must not read as an empty view.
+      const auto recent = [&end](const std::optional<double> & stamp) {
+          return stamp && std::abs(end.seconds() - *stamp) <= kCameraMaxAgeS;
+        };
       tracker_.camera(end.seconds(), {camera.getOrigin().x(), camera.getOrigin().y()}, yaw(camera),
-        enemy, camera_stamp_ && std::abs(end.seconds() - *camera_stamp_) <= kCameraMaxAgeS);
+        enemy, recent(camera_stamp_) && !recent(enemy_panel_stamp_));
     } catch (const tf2::TransformException &) {
       // Missing camera data must not suppress lidar tracks or imply an empty view.
     }
@@ -246,7 +265,8 @@ private:
       out.velocity.x = t.velocity.x; out.velocity.y = t.velocity.y;
       out.width = t.width; out.hits = t.hits;
       out.label = static_cast<uint8_t>(t.label);
-      out.last_return = rclcpp::Time(static_cast<int64_t>(t.last_return * 1e9));
+      // From the exact stamp: a double holds today's time only to about 0.2 us.
+      out.last_return = stamp - rclcpp::Duration::from_seconds(stamp.seconds() - t.last_return);
       array.tracks.push_back(out);
       visualization_msgs::msg::Marker marker;
       marker.header = array.header; marker.ns = "lidar_tracks"; marker.id = t.id;
@@ -262,7 +282,9 @@ private:
     }
     pub_->publish(array); markers_->publish(markers);
   }
-  std::optional<double> camera_stamp_;
+  std::optional<double> camera_stamp_, enemy_panel_stamp_;
+  std::optional<bool> blue_team_;
+  rclcpp::Subscription<dji_serial_bridge::msg::RefSysStatus>::SharedPtr ref_sys_sub_;
   rclcpp::Subscription<dji_serial_bridge::msg::PanelDetectionArray>::SharedPtr camera_sub_;
   std::string odom_frame_, tf_error_;
   double max_rate_{}, height_{};

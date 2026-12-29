@@ -39,6 +39,13 @@ std::vector<std::optional<Point>> head(double x, double y = 2)
 {
   return {Point{x, y - 0.1}, Point{x, y}, Point{x, y + 0.1}, std::nullopt};
 }
+// An unassigned camera at (0, 2) facing +x, viewed at every sweep of a real lidar.
+void look(Tracker & tracker, double from, double to, bool camera_active = true)
+{
+  for (int i = 0; from + i * 0.1 < to + 0.01; ++i) {
+    tracker.camera(from + i * 0.1, {0, 2}, 0, std::nullopt, camera_active);
+  }
+}
 }  // namespace
 TEST(LidarTracker, MapAndCellExtent)
 {
@@ -114,8 +121,7 @@ TEST(LidarTracker, ACheckOutlivesTheBlindSectorOnTheWayBack)
 {
   Tracker tracker; auto map = field();
   const auto id = tracker.update(0, head(3), map)[0].id;
-  tracker.camera(0, {0, 2}, 0, std::nullopt);
-  tracker.camera(0.7, {0, 2}, 0, std::nullopt);
+  look(tracker, 0, 0.7);
   // Hidden for longer than keep_s, then seen again: not worth another look yet.
   for (int i = 8; i <= 60; ++i) {tracker.update(i * 0.1, {}, map);}
   const auto tracks = tracker.update(6.1, head(3), map);
@@ -149,8 +155,7 @@ TEST(LidarTracker, EnemyLabelLastsUntilALookFindsNone)
     tracker.camera(i * 0.1, {0, 2}, M_PI, std::nullopt);
   }
   EXPECT_EQ(tracker.snapshot(8)[0].label, Label::Enemy);
-  tracker.camera(8.1, {0, 2}, 0, std::nullopt);
-  tracker.camera(8.8, {0, 2}, 0, std::nullopt);
+  look(tracker, 8.1, 8.8);
   EXPECT_EQ(tracker.snapshot(8.8)[0].label, Label::CheckedEmpty);
 }
 TEST(LidarTracker, AnAssignedTargetDoesNotMarkItsNeighboursEmpty)
@@ -166,6 +171,50 @@ TEST(LidarTracker, AnAssignedTargetDoesNotMarkItsNeighboursEmpty)
   ASSERT_EQ(tracks.size(), 2U);
   EXPECT_EQ(tracks[0].label, Label::Enemy);
   EXPECT_EQ(tracks[1].label, Label::Unchecked);
+}
+TEST(LidarTracker, OnlyAnUnbrokenLookChecksATrack)
+{
+  Tracker tracker; auto map = field();
+  tracker.update(0, head(3), map);
+  // Two glances 0.7 s apart are not a look, nor are two 0.4 s looks with a gap.
+  tracker.camera(0, {0, 2}, 0, std::nullopt);
+  tracker.camera(0.7, {0, 2}, 0, std::nullopt);
+  EXPECT_EQ(tracker.snapshot(0.7)[0].label, Label::Unchecked);
+  look(tracker, 0.8, 1.2);
+  look(tracker, 1.6, 2.0);
+  EXPECT_EQ(tracker.snapshot(2.0)[0].label, Label::Unchecked);
+  look(tracker, 2.1, 2.3);
+  EXPECT_EQ(tracker.snapshot(2.3)[0].label, Label::CheckedEmpty);
+}
+TEST(LidarTracker, ARestartedClockDropsTracksEvenWithoutANewSweep)
+{
+  auto map = field();
+  const auto moving = [&map]() {
+      Tracker tracker;
+      for (int i = 0; i < 30; ++i) {tracker.update(100 + i * 0.1, head(3 + i * 0.05), map);}
+      return tracker;
+    };
+  EXPECT_TRUE(moving().snapshot(1).empty());  // was predicted 100 s back
+  auto tracker = moving();
+  tracker.camera(1, {0, 2}, 0, std::nullopt);
+  EXPECT_TRUE(tracker.snapshot(102.9).empty());
+  // A slightly late stamp is out of order, not a restart.
+  tracker = moving();
+  const auto tracks = tracker.update(102.8985, head(4.45), map);
+  ASSERT_EQ(tracks.size(), 1U);
+  EXPECT_EQ(tracks[0].hits, 30U);
+  EXPECT_NEAR(tracks[0].position.x, 4.45, 0.03);
+}
+TEST(LidarTracker, SpeedFromBeforeAGapDoesNotReturn)
+{
+  Tracker tracker; auto map = field();
+  for (int i = 0; i < 30; ++i) {tracker.update(i * 0.1, head(3 + i * 0.05), map);}
+  // Hidden for 2 s, then found where it was held.
+  const auto held = tracker.snapshot(4.9)[0].position;
+  const auto tracks = tracker.update(4.9, head(held.x), map);
+  ASSERT_EQ(tracks.size(), 1U);
+  EXPECT_EQ(tracks[0].hits, 31U);
+  EXPECT_NEAR(tracks[0].velocity.x, 0.0, 1e-9);
 }
 TEST(LidarTracker, ABackwardsClockStartsNewTracks)
 {
@@ -239,7 +288,6 @@ TEST(LidarTracker, MissingCameraActivityDoesNotMarkEmpty)
 {
   Tracker tracker; auto map = field();
   tracker.update(0, head(3), map);
-  tracker.camera(0, {0, 2}, 0, std::nullopt, false);
-  tracker.camera(1, {0, 2}, 0, std::nullopt, false);
+  look(tracker, 0, 1, false);
   EXPECT_EQ(tracker.snapshot(1)[0].label, Label::Unchecked);
 }
