@@ -1057,7 +1057,9 @@ throttled warning, because a live map contains the robots too.
   tracks are still published, predicted to the scan. Points are deskewed across the
   sweep in measured order, which `sllidar` [publishes reversed](../sllidar_ros2/README.md)
   unless `lidar_inverted`, except in simulation, where Gazebo captures every ray at the stamp.
-- **Time**: every lookup is at capture time. A scan waits up to 0.5 s for its TF.
+- **Time**: every lookup is at capture time. A scan waits up to 0.5 s for its TF. A sweep
+  that ends less than 0.04 s after the last one used is skipped, because position noise
+  over a tiny step reads as a huge speed.
 
 Labels come from the camera, so a track is only ever as identified as the
 detector made it:

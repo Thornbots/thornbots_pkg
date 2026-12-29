@@ -58,6 +58,9 @@ struct Parameters
   // robot's wobble reads as up to 0.5 m/s.
   double keep_s{4.0}, coast_s{0.5}, association_m{0.65};
   double min_separation_m{0.4};  // closer clusters in one sweep are one robot
+  // A sweep sooner than this after the last one used is skipped: position noise over a
+  // tiny step reads as a huge speed. Under half of the 89 ms lidar period.
+  double min_step_s{0.04};
   // A look: this long, within this bearing and range of the camera.
   double look_s{0.6}, look_half_angle{0.35}, look_range{8.0};
   double checked_keep_s{10.0};  // then a checked-empty track is worth another look

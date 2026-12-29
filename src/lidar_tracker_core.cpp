@@ -99,7 +99,7 @@ std::vector<Track> Tracker::update(
 {
   if (!map.valid() || !std::isfinite(stamp)) {clear(); return {};}
   if (stamp < last_stamp_) {clear();}
-  if (stamp == last_stamp_) {return snapshot(stamp);}
+  if (stamp - last_stamp_ < parameters_.min_step_s) {return snapshot(stamp);}
   last_stamp_ = stamp;
   std::vector<std::vector<Point>> clusters;
   std::vector<Point> cluster;

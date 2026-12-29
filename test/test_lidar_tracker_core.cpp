@@ -173,6 +173,21 @@ TEST(LidarTracker, ABackwardsClockStartsNewTracks)
   EXPECT_EQ(tracker.update(4, head(3), map)[0].id, 1U);
   EXPECT_NE(tracker.update(0, head(3), map)[0].id, 1U);
 }
+TEST(LidarTracker, NearlyEqualStampsDoNotInventSpeed)
+{
+  Tracker tracker; auto map = field();
+  tracker.update(0, head(3), map);
+  tracker.update(0.1, head(3), map);
+  // 5 cm of noise 1 ms later would read as 10 m/s.
+  auto tracks = tracker.update(0.101, head(3.05), map);
+  ASSERT_EQ(tracks.size(), 1U);
+  EXPECT_DOUBLE_EQ(tracks[0].velocity.x, 0.0);
+  EXPECT_EQ(tracks[0].hits, 2U);
+  // Skipped sweeps do not push the next one back: a steady 1 ms stream still tracks.
+  for (int i = 2; i <= 60; ++i) {tracks = tracker.update(0.1 + i * 0.001, head(3), map);}
+  EXPECT_EQ(tracks[0].hits, 3U);
+  EXPECT_LT(std::abs(tracks[0].velocity.x), 1e-9);
+}
 TEST(LidarTracker, NoiseAndOversizeDoNotBecomeTracks)
 {
   Tracker tracker; auto map = field();
