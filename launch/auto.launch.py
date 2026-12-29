@@ -309,6 +309,8 @@ def generate_launch_description():
     remote_on = IfCondition(PythonExpression(remote))
     remote_off = UnlessCondition(PythonExpression(remote))
     dds_environment = [
+        # rcl lets ROS_LOCALHOST_ONLY=1 override the range, which also adds SHM.
+        UnsetEnvironmentVariable('ROS_LOCALHOST_ONLY'),
         UnsetEnvironmentVariable('ROS_AUTOMATIC_DISCOVERY_RANGE', condition=remote_off),
         SetEnvironmentVariable('FASTRTPS_DEFAULT_PROFILES_FILE',
                                os.path.join(pkg_share, 'config', 'fastdds_local.xml'),
