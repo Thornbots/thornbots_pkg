@@ -246,6 +246,12 @@ def generate_launch_description():
         '1 m test square from the start, +x then +y).'
     )
 
+    nav_planner_arg = DeclareLaunchArgument(
+        'nav_planner', default_value='fixed', choices=['fixed', 'nav2'],
+        description='fixed: drive nav_route as written; nav2: Nav2 plans between the ends of '
+        'the pipes route, with the fixed route as fallback. Needs absolute localization.'
+    )
+
     enable_target_selector_arg = DeclareLaunchArgument(
         'enable_target_selector', default_value='true',
         description="Launch target_selector to turn roi_depth_query's "
@@ -416,6 +422,8 @@ def generate_launch_description():
     # Arrival follows the nominal held firmware position from the relay.
     # A new process joins the pipes route where the robot is, or sends no goal off it. The
     # square starts at its first pose, so a new one would be somewhere else: not respawned.
+    nav_share = get_package_share_directory('thornbots_nav')
+    use_nav2 = ["'", LaunchConfiguration('nav_planner'), "' == 'nav2'"]
     waypoint_nav_node = Node(
         package='thornbots_nav',
         executable='waypoint_nav',
@@ -425,15 +433,39 @@ def generate_launch_description():
             "'", real_hardware, "'.lower() == 'true' and '",
             LaunchConfiguration('enable_waypoint_nav'), "'.lower() == 'true'"])),
         parameters=[
-            os.path.join(get_package_share_directory('thornbots_nav'), 'config', 'route.yaml'),
+            os.path.join(nav_share, 'config', 'route.yaml'),
+            # Nav2's own parameters; the fixed route repeats its file, which changes nothing.
+            PythonExpression(["'", os.path.join(nav_share, 'config', ''), "' + ('nav2.yaml' if ",
+                              *use_nav2, " else 'route.yaml')"]),
             {'use_sim_time': use_sim_time,
              'goal_frame': navigation_frame,
              'odom_topic': '/mcb/navigation_odom',
-             'route': LaunchConfiguration('nav_route')}],
+             'route': LaunchConfiguration('nav_route'),
+             'planner': LaunchConfiguration('nav_planner'),
+             'planning_map_dir': os.path.join(
+                 get_package_share_directory('sentry_localization'), 'map')}],
         additional_env=shm_env,
         **{**respawn, 'respawn': PythonExpression([
             "'", real_hardware, "'.lower() == 'true' and '",
             LaunchConfiguration('nav_route'), "' == 'pipes'"])},
+    )
+
+    # waypoint_nav refuses Nav2 for the square and without the map frame, and drives the
+    # fixed route, so nothing would ask this for a plan then. No name: it would rename every
+    # node in the process.
+    nav2_planner_node = Node(
+        package='thornbots_nav',
+        executable='nav2_planner_host',
+        output='screen',
+        condition=IfCondition(PythonExpression([
+            "'", real_hardware, "'.lower() == 'true' and '",
+            LaunchConfiguration('enable_waypoint_nav'), "'.lower() == 'true' and '",
+            LaunchConfiguration('nav_route'), "' == 'pipes' and ", *use_nav2,
+            ' and (', *absolute_navigation, ')'])),
+        parameters=[os.path.join(nav_share, 'config', 'nav2.yaml'),
+                    {'use_sim_time': use_sim_time}],
+        additional_env=shm_env,
+        **respawn,
     )
 
     # Publishes odom-frame idle-look CVTargets on /cv/target while no target
@@ -854,7 +886,7 @@ def generate_launch_description():
         cv_target_publish_rate_hz_arg, idle_direction_arg,
         red_start_x_arg, red_start_y_arg, blue_start_x_arg, blue_start_y_arg,
         enable_target_selector_arg, panel_array_topic_arg, ref_sys_topic_arg,
-        enable_waypoint_nav_arg, nav_route_arg,
+        enable_waypoint_nav_arg, nav_route_arg, nav_planner_arg,
         center_weight_arg, priority_class_bonus_arg, priority_class_ids_arg,
         enable_target_tracker_arg, target_state_topic_arg,
         DeclareLaunchArgument('enable_target_manager', default_value='true'),
@@ -875,7 +907,7 @@ def generate_launch_description():
         dji_serial_bridge_node, pose_translator_node, match_wifi_guard_node,
         GroupAction(condition=UnlessCondition(LaunchConfiguration('operator_inputs_only')),
                     actions=[
-            mcb_relay_node, waypoint_nav_node, mmm_node,
+            mcb_relay_node, waypoint_nav_node, nav2_planner_node, mmm_node,
             target_selector_node, target_tracker_node, target_manager_node,
             point_to_cv_target_node,
             camera_launch_include,

@@ -43,12 +43,12 @@ def _nodes(entities):
             yield from _nodes(entity.get_sub_entities())
 
 
-def _resolve_real_hardware(value):
+def _resolve_real_hardware(value, **arguments):
     """Perform the declarations and normalisation in order, as a launch would."""
     from launch.actions import OpaqueFunction
 
     context = LaunchContext()
-    context.launch_configurations['real_hardware'] = value
+    context.launch_configurations.update(real_hardware=value, **arguments)
     description = PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
     for entity in description.entities:
         if isinstance(entity, DeclareLaunchArgument):
@@ -78,6 +78,22 @@ def test_unknown_real_hardware_spelling_is_rejected():
 
     with pytest.raises(InvalidConditionExpressionError):
         _resolve_real_hardware('yes')
+
+
+@pytest.mark.parametrize('arguments,started', [
+    ({}, False),
+    ({'nav_planner': 'nav2'}, True),
+    ({'nav_planner': 'nav2', 'localization_mode': 'slam', 'load_map': 'true'}, True),
+    ({'nav_planner': 'nav2', 'localization_mode': 'slam', 'load_map': 'false'}, False),
+    ({'nav_planner': 'nav2', 'nav_route': 'square'}, False),
+    ({'nav_planner': 'nav2', 'enable_waypoint_nav': 'false'}, False)])
+def test_nav2_runs_only_when_asked_for_and_usable(arguments, started):
+    context, nodes = _resolve_real_hardware('true', **arguments)
+    host, = [n for n in nodes if n.node_executable == 'nav2_planner_host']
+    assert host.condition.evaluate(context) == started
+    context, nodes = _resolve_real_hardware('false', **arguments)
+    host, = [n for n in nodes if n.node_executable == 'nav2_planner_host']
+    assert not host.condition.evaluate(context)
 
 
 def _parameters(context, node):
