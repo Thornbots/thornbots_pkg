@@ -155,11 +155,12 @@ private:
         "No saved field map: lidar tracks unavailable (saved_map=%d)", saved_map_);
       return true;
     }
-    const double sweep_start = instantaneous_ ? start.seconds() - duration : start.seconds();
-    const auto headings = sweep_headings(scan.header.frame_id, sweep_start, end.seconds());
+    const auto sweep_start =
+      start - rclcpp::Duration::from_seconds(instantaneous_ ? duration : 0);
+    const auto headings = sweep_headings(scan.header.frame_id, sweep_start, end);
     if (!headings) {return false;}
-    if (end.seconds() > sweep_start &&
-      !lidar::sweep_is_still(*headings, sweep_start, end.seconds(), max_rate_))
+    if (end > sweep_start &&
+      !lidar::sweep_is_still(*headings, sweep_start.seconds(), end.seconds(), max_rate_))
     {
       // Held tracks stay published (predicted, last_return unchanged), and the camera
       // may have looked away from one.
@@ -201,18 +202,18 @@ private:
     }
   }
   // Lidar heading in odom_frame across the sweep, so chassis turns count as
-  // well as head turns; nullopt until TF covers the sweep.
+  // well as head turns; nullopt until TF covers the sweep. The end keeps its exact
+  // stamp: rounded up through a double, it would wait for one more transform.
   std::optional<std::vector<std::pair<double, double>>> sweep_headings(
-    const std::string & frame, double from, double to)
+    const std::string & frame, const rclcpp::Time & from, const rclcpp::Time & to)
   {
     constexpr int kSteps = 8;
     std::vector<std::pair<double, double>> headings;
     for (int k = 0; k <= kSteps; ++k) {
-      const double t = from + (to - from) * k / kSteps;
-      const rclcpp::Time stamp(static_cast<int64_t>(std::llround(t * 1e9)),
-        get_clock()->get_clock_type());
+      const rclcpp::Time stamp = k == kSteps ? to :
+        from + (to - from) * (static_cast<double>(k) / kSteps);
       try {
-        headings.emplace_back(t,
+        headings.emplace_back(stamp.seconds(),
           yaw(transform(buffer_.lookupTransform(odom_frame_, frame, stamp).transform)));
       } catch (const tf2::TransformException & error) {
         tf_error_ = error.what();
