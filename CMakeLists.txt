@@ -30,6 +30,14 @@ find_package(ament_index_cpp REQUIRED)
 find_package(rosbag2_cpp REQUIRED)
 find_package(rosbag2_storage REQUIRED)
 find_package(tracetools REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
+
+rosidl_generate_interfaces(${PROJECT_NAME}
+  "msg/LidarTrack.msg" "msg/LidarTrackArray.msg"
+  DEPENDENCIES std_msgs geometry_msgs builtin_interfaces)
+rosidl_get_typesupport_target(lidar_typesupport ${PROJECT_NAME} rosidl_typesupport_cpp)
+ament_export_dependencies(rosidl_default_runtime)
 
 add_executable(room_check src/room_check.cpp)
 target_compile_features(room_check PUBLIC cxx_std_17)
@@ -63,7 +71,7 @@ add_executable(target_tracker src/target_tracker_main.cpp)
 target_link_libraries(target_tracker target_tracker_node)
 
 # Pure logic (no rclcpp), one small library per node, unit-tested standalone.
-foreach(core target_manager_core target_selector_core mcb_relay_core point_to_cv_target_core aim_frames mmm_core match_wifi_guard_core)
+foreach(core lidar_tracker_core target_manager_core target_selector_core mcb_relay_core point_to_cv_target_core aim_frames mmm_core match_wifi_guard_core)
   add_library(${core} STATIC src/${core}.cpp)
   target_compile_features(${core} PUBLIC cxx_std_17)
   target_include_directories(${core} PUBLIC
@@ -112,6 +120,15 @@ ament_target_dependencies(pose_translator_node PUBLIC
 add_executable(pose_translator src/pose_translator.cpp)
 target_link_libraries(pose_translator pose_translator_node)
 
+add_library(lidar_tracker_node STATIC src/lidar_tracker_node.cpp)
+target_link_libraries(lidar_tracker_node PUBLIC
+  lidar_tracker_core target_selector_core "${lidar_typesupport}")
+ament_target_dependencies(lidar_tracker_node PUBLIC
+  rclcpp sensor_msgs nav_msgs tf2 tf2_ros dji_serial_bridge visualization_msgs)
+
+add_executable(lidar_tracker src/lidar_tracker.cpp)
+target_link_libraries(lidar_tracker lidar_tracker_node)
+
 add_executable(lidar_self_filter src/lidar_self_filter.cpp)
 ament_target_dependencies(lidar_self_filter rclcpp sensor_msgs)
 
@@ -120,7 +137,7 @@ target_link_libraries(odom_tf_broadcaster aim_frames)
 ament_target_dependencies(odom_tf_broadcaster rclcpp geometry_msgs nav_msgs tf2_ros)
 
 install(TARGETS target_manager match_wifi_guard mmm target_tracker target_selector mcb_relay point_to_cv_target pose_translator
-  lidar_self_filter odom_tf_broadcaster DESTINATION lib/${PROJECT_NAME})
+  lidar_self_filter lidar_tracker odom_tf_broadcaster DESTINATION lib/${PROJECT_NAME})
 
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
 install(PROGRAMS scripts/operator_workflow DESTINATION lib/${PROJECT_NAME})
@@ -162,6 +179,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_point_to_cv_target_node point_to_cv_target_node)
   ament_add_gtest(test_pose_translator_node test/test_pose_translator_node.cpp)
   target_link_libraries(test_pose_translator_node pose_translator_node)
+  ament_add_gtest(test_lidar_tracker_core test/test_lidar_tracker_core.cpp)
+  target_link_libraries(test_lidar_tracker_core lidar_tracker_core)
+  ament_add_gtest(test_lidar_tracker_node test/test_lidar_tracker_node.cpp)
+  target_link_libraries(test_lidar_tracker_node lidar_tracker_node)
   ament_add_gtest(test_aim_frames test/test_aim_frames.cpp)
   target_link_libraries(test_aim_frames aim_frames)
 

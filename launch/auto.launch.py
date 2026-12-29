@@ -596,6 +596,33 @@ def generate_launch_description():
         **respawn,
     )
 
+    # Tracks for viewing only; nothing here reaches the head.
+    lidar_tracker_node = Node(
+        package='thornbots_pkg',
+        executable='lidar_tracker',
+        name='lidar_tracker',
+        output='screen',
+        condition=IfCondition(LaunchConfiguration('enable_lidar_tracker')),
+        parameters=[{
+            'use_sim_time': use_sim_time,
+            'saved_map': ParameterValue(PythonExpression(absolute_navigation), value_type=bool),
+            'odom_frame': LaunchConfiguration('aim_frame'),
+            # Gazebo captures every ray at the scan stamp.
+            'scan_is_instantaneous': ParameterValue(use_sim_time, value_type=bool),
+            # sllidar reverses the rays of a lidar that is not inverted.
+            'rays_reversed': ParameterValue(PythonExpression([
+                "'", LaunchConfiguration('lidar_inverted'), "'.lower() != 'true'"]),
+                value_type=bool),
+            'target_state_topic': LaunchConfiguration('target_state_topic'),
+            'panel_array_topic': LaunchConfiguration('panel_array_topic'),
+            'ref_sys_topic': LaunchConfiguration('ref_sys_topic'),
+            'lidar_obstacle_margin_m': ParameterValue(
+                LaunchConfiguration('lidar_obstacle_margin_m'), value_type=float),
+        }],
+        additional_env=udp_env,
+        **respawn,
+    )
+
     pose_translator_node = Node(
         package='thornbots_pkg',
         executable='pose_translator',
@@ -819,6 +846,13 @@ def generate_launch_description():
         center_weight_arg, priority_class_bonus_arg, priority_class_ids_arg,
         enable_target_tracker_arg, target_state_topic_arg,
         DeclareLaunchArgument('enable_target_manager', default_value='true'),
+        DeclareLaunchArgument('enable_lidar_tracker', default_value='false',
+                              choices=['true', 'false'],
+                              description='Publish robot tracks seen by the lidar on '
+                              '/lidar/tracks and /lidar/markers. Needs a saved map.'),
+        DeclareLaunchArgument('lidar_obstacle_margin_m', default_value='0.25',
+                              description='lidar_tracker: scan points this close to an occupied '
+                              'saved-map cell are obstacle, not robot, metres.'),
         DeclareLaunchArgument('confidence_decay_tau_s', default_value='0.60',
                               description='Shared tracker/manager capture-confidence decay.'),
         tf_max_wait_s_arg, pose_latency_s_arg, camera_latency_s_arg,
@@ -829,7 +863,7 @@ def generate_launch_description():
             target_selector_node, target_tracker_node, target_manager_node,
             point_to_cv_target_node,
             camera_launch_include,
-            lidar_node, lidar_self_filter_node,
+            lidar_node, lidar_self_filter_node, lidar_tracker_node,
             odom_tf_broadcaster_node,
             robot_state_publisher_node,
             localization_launch_include,
