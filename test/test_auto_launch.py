@@ -274,6 +274,13 @@ def test_dead_pod_setting_reaches_the_translator_as_a_float(arguments, std):
     assert isinstance(value, float) and value == std
 
 
+@pytest.mark.parametrize('value', ['true', 'false'])
+def test_lidar_looks_reaches_the_aiming_node(value):
+    parameters = _executable_parameters('point_to_cv_target', {'lidar_looks': value})
+    assert parameters['lidar_looks'] is (value == 'true')
+    assert _executable_parameters('point_to_cv_target', {})['lidar_looks'] is False
+
+
 def _camera_includes(entities):
     from launch.actions import GroupAction, IncludeLaunchDescription
     for entity in entities:

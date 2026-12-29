@@ -95,22 +95,25 @@ private:
 // Which track an idle head should look at, or none. Best first: an enemy, then
 // one moving or approaching, then the nearest. A choice is kept until its track
 // goes away or is checked, or an enemy track appears, so the head finishes looks.
-// A look unfinished after max_look_s (a circling robot, no camera frames) is given up
-// and its track skipped for checked_keep_s.
+// Time spent looking adds up per track, through dropouts, hits and other looks, until
+// the head leaves it alone for checked_keep_s. A track looked at for max_look_s (a
+// circling robot, no camera frames) is skipped for checked_keep_s.
 class LookPicker
 {
 public:
   std::optional<Track> pick(
     const std::vector<Track> & tracks, Point self, double now, double max_look_s);
-  // Something else has the head: the next look gets its full time.
-  void interrupt() {current_.reset();}
-  // The camera has a target: tracks given up on are worth a look again.
-  void reset() {current_.reset(); skip_until_.clear();}
+  // Something else has the head: the time until the next pick is not spent looking.
+  void pause() {paused_ = true;}
+  // The camera has a target: every track is worth a full look again.
+  void reset() {current_.reset(); looks_.clear();}
 
 private:
+  struct Look {double used{}, last{}, skip_until{-1.0};};
   std::optional<uint32_t> current_;
-  double since_{}, last_now_{};
-  std::map<uint32_t, double> skip_until_;
+  std::map<uint32_t, Look> looks_;
+  double last_now_{};
+  bool paused_{};
 };
 }  // namespace thornbots_pkg::lidar
 

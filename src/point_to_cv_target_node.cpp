@@ -355,7 +355,10 @@ std::optional<lidar::Track> PointToCvTarget::lidar_look(
 std::optional<Vector3d> PointToCvTarget::idle_point_now(const rclcpp::Time & now)
 {
   const auto gun = gun_pose();
-  if (!gun) {return last_sent_point_;}
+  if (!gun) {
+    picker_.pause();
+    return last_sent_point_;
+  }
   Vector3d zone = gun->first + Vector3d(3.0 * std::cos(gun->second),
     3.0 * std::sin(gun->second), 0.0);
   try {
@@ -377,7 +380,7 @@ std::optional<Vector3d> PointToCvTarget::idle_point_now(const rclcpp::Time & now
     track = lidar_look(now, gun->first);
     source = idle_.source(seconds(now), 0.0, hold, track.has_value());
   } else {
-    picker_.interrupt();  // a hit or the last enemy has the head
+    picker_.pause();  // a hit or the last enemy has the head
   }
   if (source == IdleLook::Source::Hit || source == IdleLook::Source::Hold) {
     idle_.reset();

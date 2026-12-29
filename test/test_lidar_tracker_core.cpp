@@ -346,20 +346,62 @@ TEST(LookPicker, GivesUpAnUnfinishedLookAndRetriesLater)
   EXPECT_TRUE(picker.pick({enemy}, {}, 26, 8));
   EXPECT_FALSE(picker.pick({enemy}, {}, 26.3, 8));
 }
-TEST(LookPicker, AnInterruptedLookGetsItsFullTimeAndATargetClearsTheSkips)
+TEST(LookPicker, DropoutsAndPausesDoNotRestartALook)
+{
+  // 40 Hz with the track missing for one tick a second, or out past 8 m on every other.
+  for (const bool at_the_edge : {false, true}) {
+    LookPicker picker;
+    int looking = 0;
+    for (int i = 0; i < 12000; ++i) {
+      std::vector<Track> tracks;
+      if (at_the_edge) {
+        tracks.push_back(seen(1, {i % 2 ? 7.98 : 8.02, 0}));
+      } else if (i % 40) {
+        tracks.push_back(seen(1, {3, 0}));
+      }
+      looking += picker.pick(tracks, {}, i * 0.025, 8.3).has_value();
+    }
+    EXPECT_LT(looking * 0.025, 145.0) << at_the_edge;  // 8.3 s of every 18.3
+    EXPECT_GT(looking * 0.025, 130.0) << at_the_edge;
+  }
+  // A hit every 5 s takes the head for 2 s each time.
+  LookPicker picker;
+  const auto track = seen(1, {1, 0});
+  int looked = 0;
+  for (int i = 0; i < 1000; ++i) {
+    const double t = i * 0.1;
+    if (std::fmod(t, 5) < 1.95) {picker.pause(); continue;}
+    looked += picker.pick({track}, {}, t, 8).has_value();
+  }
+  EXPECT_LT(looked, 400);
+}
+TEST(LookPicker, EachTrackHasItsOwnTimeWhenTheLookSwitches)
+{
+  LookPicker picker;
+  const auto near = seen(1, {1, 0}), enemy = seen(2, {5, 0}, Label::Enemy);
+  for (int t = 0; t <= 5; ++t) {EXPECT_EQ(picker.pick({near}, {}, t, 8)->id, 1U);}
+  for (int t = 6; t <= 13; ++t) {EXPECT_EQ(picker.pick({near, enemy}, {}, t, 8)->id, 2U) << t;}
+  EXPECT_EQ(picker.pick({near, enemy}, {}, 14, 8)->id, 2U);  // its 8 s began at 6
+  EXPECT_EQ(picker.pick({near, enemy}, {}, 14.1, 8)->id, 1U);  // 6 s were used before
+  EXPECT_EQ(picker.pick({near, enemy}, {}, 16, 8)->id, 1U);
+  EXPECT_FALSE(picker.pick({near, enemy}, {}, 16.2, 8));
+}
+TEST(LookPicker, ATargetARestAndAClockRestartEachGiveAFullLook)
 {
   LookPicker picker;
   const auto track = seen(1, {1, 0});
-  EXPECT_TRUE(picker.pick({track}, {}, 0, 8));
-  picker.interrupt();
-  EXPECT_TRUE(picker.pick({track}, {}, 20, 8));
-  EXPECT_TRUE(picker.pick({track}, {}, 28, 8));
-  EXPECT_FALSE(picker.pick({track}, {}, 28.1, 8));
-  picker.interrupt();
-  EXPECT_FALSE(picker.pick({track}, {}, 28.2, 8));
+  const auto spend = [&](double from) {
+      EXPECT_TRUE(picker.pick({track}, {}, from, 8));
+      EXPECT_TRUE(picker.pick({track}, {}, from + 8, 8));
+      EXPECT_FALSE(picker.pick({track}, {}, from + 8.1, 8));
+    };
+  spend(0);
+  picker.pause();
+  EXPECT_FALSE(picker.pick({track}, {}, 8.2, 8));
   picker.reset();
-  EXPECT_TRUE(picker.pick({track}, {}, 28.3, 8));
-  // A clock that restarts must not leave tracks skipped or looks endless.
-  EXPECT_FALSE(picker.pick({track}, {}, 36.4, 8));
+  spend(8.3);
   EXPECT_TRUE(picker.pick({track}, {}, 1, 8));
+  picker.pick({}, {}, 5, 8);
+  picker.pause();
+  spend(20);  // left alone for over 10 s
 }

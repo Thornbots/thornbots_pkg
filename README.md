@@ -1152,8 +1152,9 @@ only the camera chain does.
   0.35 rad look cone. An empty look of 0.6 s marks it checked and the head moves on.
 - **Time limit**: a look that takes longer than half a turn at `idle_rate_rad_s` plus 2 s
   (8.3 s by default) is given up, and that track is skipped for 10 s. This happens when a
-  robot circles faster than the head turns or camera frames stop. A hit or the last enemy
-  interrupts a look, which then starts over; a new target clears the skips.
+  robot circles faster than the head turns or camera frames stop. Looking time adds up per
+  track until the head leaves it alone for 10 s, so dropouts, hits and looks at other
+  tracks don't restart it; a new target does. A look already begun may drift to 8.5 m.
 - **Data**: tracks convert from `map` to `odom` at their own stamp and are used for
   0.5 s. Without a saved map there are none and idle looks are unchanged.
 
