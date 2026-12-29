@@ -14,6 +14,8 @@
 
 // Raw wheel odometry and joint state from RobotPose; see README.md for design rationale.
 
+#include <cmath>
+#include <stdexcept>
 #include <string>
 
 #include "thornbots_pkg/pose_translator_node.hpp"
@@ -30,6 +32,12 @@ PoseTranslator::PoseTranslator(const rclcpp::NodeOptions & options)
 {
   declare_parameter("odom_frame", std::string("odom"));
   declare_parameter("base_frame", std::string("root"));
+
+  const double dead_std = declare_parameter("dead_odom_std", 0.0);
+  if (!std::isfinite(dead_std) || dead_std < 0.0) {
+    throw std::invalid_argument("dead_odom_std must be finite and nonnegative");
+  }
+  dead_odom_var_ = dead_std * dead_std;
 
   // Subscribe to the Type-C board custom interface topic (or sim's
   // pose_emulator, which publishes the same topic/message).
@@ -76,6 +84,13 @@ void PoseTranslator::pose_callback(const RobotPose & msg)
   odom.twist.twist.linear.x = msg.vel_x;
   odom.twist.twist.linear.y = msg.vel_y;
   odom.twist.covariance = twist_covariance_;
+  // The firmware holds its last x/y/vel while the pods are unreadable. Codes 1 and 3
+  // carry live drivetrain odometry, so they keep the normal covariance.
+  if (dead_odom_var_ > 0.0 && msg.odom_status == RobotPose::ODOM_I2C_DEAD) {
+    for (auto * covariance : {&odom.pose.covariance, &odom.twist.covariance}) {
+      (*covariance)[0] = (*covariance)[7] = dead_odom_var_;
+    }
+  }
 
   JointState js;
   js.header.stamp = msg.header.stamp;

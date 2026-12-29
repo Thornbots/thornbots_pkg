@@ -41,6 +41,7 @@ private:
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr joint_pub_;
   std::array<double, 36> pose_covariance_, twist_covariance_;
+  double dead_odom_var_{0.0};  // x, y, vx, vy variance while ODOM_I2C_DEAD; 0: unchanged
 };
 
 }  // namespace thornbots_pkg
