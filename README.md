@@ -1149,6 +1149,10 @@ only the camera chain does.
   `idle_rate_rad_s` cap as other idle looks. It re-aims when the bearing moved
   0.25 rad (or `idle_switch_rad` if smaller), so the track stays inside the tracker's
   0.35 rad look cone. An empty look of 0.6 s marks it checked and the head moves on.
+- **Time limit**: a look that takes longer than half a turn at `idle_rate_rad_s` plus 2 s
+  (8.3 s by default) is given up, and that track is skipped for 10 s. This happens when a
+  robot circles faster than the head turns or camera frames stop. A hit or the last enemy
+  interrupts a look, which then starts over; a new target clears the skips.
 - **Data**: tracks convert from `map` to `odom` at their own stamp and are used for
   0.5 s. Without a saved map there are none and idle looks are unchanged.
 

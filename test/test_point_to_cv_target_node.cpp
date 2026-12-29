@@ -637,6 +637,51 @@ TEST_F(NodeTest, LidarTracksWaitForTheirCaptureTimeTfWithoutCountingAFallback)
   EXPECT_EQ(node->fallbacks(), 0u);
 }
 
+TEST_F(NodeTest, ALidarLookEndsWithoutCameraFramesAndHitsRestartIt)
+{
+  auto node = make();
+  node->gun_transform();
+  node->set_transform(map_to_odom(0, 0.0));
+  // An unchecked track 90 degrees left that the camera never settles. Idle otherwise
+  // holds the gun bearing (y = 0), so y tells who has the head.
+  const auto looks_at = [&](double t) {
+      const auto ns = static_cast<int64_t>(t * 1e9);
+      node->time_ns(ns);
+      node->on_lidar_tracks(tracks(ns, 0.0, 2.0));
+      return node->idle_point().y() > 0.01;
+    };
+  const auto run = [&](double from, double to) {
+      int looking = 0;
+      for (int i = 0; from + i * 0.1 < to; ++i) {looking += looks_at(from + i * 0.1);}
+      return looking;
+    };
+  EXPECT_GT(run(1.0, 9.0), 75);
+  EXPECT_EQ(run(9.5, 19.0), 0);  // limit: pi / 0.5 + 2 = 8.3 s, then 10 s off
+  EXPECT_GT(run(19.5, 21.0), 12);
+  dji_serial_bridge::msg::RefSysStatus ref;
+  ref.header.stamp = rclcpp::Time(int64_t{21000000000}, RCL_ROS_TIME);
+  ref.delta_angle_got_hit_in = 0.0F;
+  node->on_ref_sys(ref);
+  EXPECT_EQ(run(21.0, 23.0), 0);  // the hit hold wins
+  EXPECT_GT(run(23.1, 31.0), 75);  // then a full look, not the rest of the old one
+}
+
+TEST_F(NodeTest, OnlyLidarLooksSubscribesToTracks)
+{
+  const auto subscribed = [](const Probe & node) {
+      // This node's own subscriptions: other tests may share the domain.
+      return node.get_node_graph_interface()->get_subscriber_names_and_types_by_node(
+        node.get_name(), node.get_namespace()).count("/lidar/tracks") > 0;
+    };
+  const Probe defaults{rclcpp::NodeOptions()};
+  EXPECT_FALSE(defaults.get_parameter("lidar_looks").as_bool());
+  EXPECT_FALSE(subscribed(defaults));
+  rclcpp::NodeOptions options;
+  options.append_parameter_override("lidar_looks", true);
+  options.arguments({"--ros-args", "-r", "__node:=looking"});
+  EXPECT_TRUE(subscribed(Probe(options)));
+}
+
 TEST_F(NodeTest, EpochZeroStartsTimersOnlyAfterClockAndAcknowledges)
 {
   rclcpp::NodeOptions options;

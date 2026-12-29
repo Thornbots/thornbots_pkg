@@ -46,6 +46,7 @@ Matrix3d quat_to_rot(double x, double y, double z, double w)
 // look_half_angle (0.35 rad) and gets checked.
 constexpr double kLidarLookSwitchRad = 0.25;
 constexpr double kTracksMaxAgeS = 0.5;
+constexpr double kLidarLookSettleS = 2.0;
 
 double seconds(const rclcpp::Duration & d) {return static_cast<double>(d.nanoseconds()) / 1e9;}
 double seconds(const rclcpp::Time & t) {return static_cast<double>(t.nanoseconds()) / 1e9;}
@@ -346,7 +347,9 @@ std::optional<lidar::Track> PointToCvTarget::lidar_look(
     track.position.y += track.velocity.y * age;
     predicted.push_back(track);
   }
-  return picker_.pick(predicted, {gun.x(), gun.y()});
+  // Long enough to turn half way round at the idle rate and complete a look.
+  return picker_.pick(
+    predicted, {gun.x(), gun.y()}, seconds(now), M_PI / idle_rate_rad_s_ + kLidarLookSettleS);
 }
 
 std::optional<Vector3d> PointToCvTarget::idle_point_now(const rclcpp::Time & now)
@@ -367,9 +370,15 @@ std::optional<Vector3d> PointToCvTarget::idle_point_now(const rclcpp::Time & now
     RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
       "Idle zone waits for nav_odom->odom: %s", ex.what());
   }
-  const auto track = lidar_look(now, gun->first);
-  const auto source = idle_.source(
-    seconds(now), 0.0, idle_direction_ == "hold", track.has_value());
+  const bool hold = idle_direction_ == "hold";
+  auto source = idle_.source(seconds(now), 0.0, hold, true);
+  std::optional<lidar::Track> track;
+  if (source == IdleLook::Source::LidarTrack) {
+    track = lidar_look(now, gun->first);
+    source = idle_.source(seconds(now), 0.0, hold, track.has_value());
+  } else {
+    picker_.interrupt();  // a hit or the last enemy has the head
+  }
   if (source == IdleLook::Source::Hit || source == IdleLook::Source::Hold) {
     idle_.reset();
     return Vector3d(gun->first.x() + 3.0 * std::cos(gun->second),
@@ -413,6 +422,7 @@ void PointToCvTarget::on_publish_tick()
   const rclcpp::Time now = clock_now();
   std::string out_frame;  // empty means no point was published
   if (target_active_) {
+    picker_.reset();
     // The MCB aims from the relayed state; remember where the enemy was.
     const auto & s = *latest_state_;
     const auto & p = s.center;

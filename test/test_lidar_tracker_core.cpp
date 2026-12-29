@@ -260,26 +260,58 @@ TEST(LookPicker, RanksEnemyThenMovingThenNearest)
   const auto near = seen(1, {1, 0}), farther = seen(2, {2, 0});
   const auto moving = seen(3, {4, 0}, Label::Unchecked, {-0.5, 0});
   const auto enemy = seen(4, {6, 0}, Label::Enemy);
-  EXPECT_EQ(LookPicker().pick({farther, near}, {})->id, 1U);
-  EXPECT_EQ(LookPicker().pick({farther, near}, {3, 0})->id, 2U);
-  EXPECT_EQ(LookPicker().pick({near, moving}, {})->id, 3U);
-  EXPECT_EQ(LookPicker().pick({near, moving, enemy}, {})->id, 4U);
+  EXPECT_EQ(LookPicker().pick({farther, near}, {}, 0, 8)->id, 1U);
+  EXPECT_EQ(LookPicker().pick({farther, near}, {3, 0}, 0, 8)->id, 2U);
+  EXPECT_EQ(LookPicker().pick({near, moving}, {}, 0, 8)->id, 3U);
+  EXPECT_EQ(LookPicker().pick({near, moving, enemy}, {}, 0, 8)->id, 4U);
 }
 TEST(LookPicker, SkipsCheckedNewAndDistantTracks)
 {
   auto fresh = seen(1, {1, 0}); fresh.hits = 2;
   EXPECT_FALSE(LookPicker().pick(
-      {fresh, seen(2, {2, 0}, Label::CheckedEmpty), seen(3, {8.1, 0})}, {}));
-  EXPECT_FALSE(LookPicker().pick({}, {}));
+      {fresh, seen(2, {2, 0}, Label::CheckedEmpty), seen(3, {8.1, 0})}, {}, 0, 8));
+  EXPECT_FALSE(LookPicker().pick({}, {}, 0, 8));
 }
 TEST(LookPicker, FinishesALookBeforeMovingOn)
 {
   LookPicker picker;
-  EXPECT_EQ(picker.pick({seen(1, {2, 0})}, {})->id, 1U);
+  EXPECT_EQ(picker.pick({seen(1, {2, 0})}, {}, 0, 8)->id, 1U);
   // Neither a nearer nor a moving track interrupts; an enemy does.
-  EXPECT_EQ(picker.pick({seen(1, {2, 0}), seen(2, {1, 0}, Label::Unchecked, {1, 0})}, {})->id, 1U);
   EXPECT_EQ(picker.pick(
-      {seen(1, {2, 0}, Label::CheckedEmpty), seen(2, {1, 0}), seen(3, {3, 0})}, {})->id, 2U);
-  EXPECT_EQ(picker.pick({seen(2, {1, 0}), seen(4, {5, 0}, Label::Enemy)}, {})->id, 4U);
-  EXPECT_EQ(picker.pick({seen(2, {1, 0})}, {})->id, 2U);
+      {seen(1, {2, 0}), seen(2, {1, 0}, Label::Unchecked, {1, 0})}, {}, 0, 8)->id, 1U);
+  EXPECT_EQ(picker.pick(
+      {seen(1, {2, 0}, Label::CheckedEmpty), seen(2, {1, 0}), seen(3, {3, 0})}, {}, 0, 8)->id, 2U);
+  EXPECT_EQ(picker.pick({seen(2, {1, 0}), seen(4, {5, 0}, Label::Enemy)}, {}, 0, 8)->id, 4U);
+  EXPECT_EQ(picker.pick({seen(2, {1, 0})}, {}, 0, 8)->id, 2U);
+}
+TEST(LookPicker, GivesUpAnUnfinishedLookAndRetriesLater)
+{
+  LookPicker picker;
+  const auto stuck = seen(1, {1, 0}), other = seen(2, {2, 0});
+  for (int t = 0; t <= 8; ++t) {EXPECT_EQ(picker.pick({stuck, other}, {}, t, 8)->id, 1U) << t;}
+  EXPECT_EQ(picker.pick({stuck, other}, {}, 8.1, 8)->id, 2U);
+  EXPECT_FALSE(picker.pick({stuck}, {}, 9, 8));  // alone, it still gets no look: back to the zone
+  EXPECT_FALSE(picker.pick({stuck}, {}, 18, 8));
+  EXPECT_EQ(picker.pick({stuck}, {}, 18.2, 8)->id, 1U);
+  // An enemy label does not extend a look either: it stays on when camera frames stop.
+  const auto enemy = seen(1, {1, 0}, Label::Enemy);
+  EXPECT_TRUE(picker.pick({enemy}, {}, 26, 8));
+  EXPECT_FALSE(picker.pick({enemy}, {}, 26.3, 8));
+}
+TEST(LookPicker, AnInterruptedLookGetsItsFullTimeAndATargetClearsTheSkips)
+{
+  LookPicker picker;
+  const auto track = seen(1, {1, 0});
+  EXPECT_TRUE(picker.pick({track}, {}, 0, 8));
+  picker.interrupt();
+  EXPECT_TRUE(picker.pick({track}, {}, 20, 8));
+  EXPECT_TRUE(picker.pick({track}, {}, 28, 8));
+  EXPECT_FALSE(picker.pick({track}, {}, 28.1, 8));
+  picker.interrupt();
+  EXPECT_FALSE(picker.pick({track}, {}, 28.2, 8));
+  picker.reset();
+  EXPECT_TRUE(picker.pick({track}, {}, 28.3, 8));
+  // A clock that restarts must not leave tracks skipped or looks endless.
+  EXPECT_FALSE(picker.pick({track}, {}, 36.4, 8));
+  EXPECT_TRUE(picker.pick({track}, {}, 1, 8));
 }
