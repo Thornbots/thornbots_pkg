@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<!-- Keep maxInitialPeersRange above the machine's participant count, or some never find each
-     other. Do not combine with ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST. -->
+<!-- Keep maxInitialPeersRange at 120: below the machine's participant count some never find each
+     other, and ids 120-127 are ports of the next domain. Do not combine with
+     ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST. -->
 <dds xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
     <profiles>
         <transport_descriptors>
             <transport_descriptor>
                 <transport_id>local_udp</transport_id>
                 <type>UDPv4</type>
-                <maxInitialPeersRange>128</maxInitialPeersRange>
+                <maxInitialPeersRange>120</maxInitialPeersRange>
                 <interfaceWhiteList>
                     <address>127.0.0.1</address>
                 </interfaceWhiteList>
