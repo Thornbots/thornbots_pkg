@@ -259,6 +259,8 @@ def test_pinned_profiles_have_peers_only_when_remote():
     for name in ('fastdds_udp_only_local.xml', 'fastdds_local.xml'):
         local = (config / name).read_text()
         assert set(re.findall(r'<address>([^<]+)</address>', local)) == {'127.0.0.1'}
+        # Every id a domain has ports for; id 120's port is the next domain's.
+        assert re.findall(r'<maxInitialPeersRange>(\d+)<', local) == ['120']
 
 
 @pytest.mark.parametrize('team', ['', 'red', 'blue'])
