@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Unit tests for armor_tracker.hpp's armor-model EKF. Synthetic 4-panel
-// targets only (radii 0.30/0.24, the emulator's layout), no rclcpp.
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -44,7 +41,7 @@ namespace
 
 const Vector3d CAMERA(0.0, 0.0, 0.4);
 constexpr double RX = 0.30, RY = 0.24, NOISE_M = 0.03, DT = 1.0 / 60.0;
-constexpr double STAGGER_M = 0.09;  // sim's staggered layout: 90% of a 0.1 m panel
+constexpr double STAGGER_M = 0.09;
 
 Matrix3d iso(double var) {return var * Matrix3d::Identity();}
 
@@ -60,7 +57,6 @@ tp::EkfParams ekf_params(double radius = 0.27)
 
 tp::TrackerParams tracker_params() {return {ekf_params()};}
 
-// Pair 0 (k = 0, 2) sits stagger/2 above the centre, pair 1 below, as in cv_target_emulator.
 std::vector<std::pair<Vector3d, double>> true_panels(
   const Vector3d & centre, double yaw, double stagger = 0.0)
 {
@@ -75,7 +71,6 @@ std::vector<std::pair<Vector3d, double>> true_panels(
   return out;
 }
 
-// Most head-on panel within 75 degrees of the camera, like the emulator.
 std::optional<Vector3d> seen_panel(const Vector3d & centre, double yaw, double stagger = 0.0)
 {
   std::optional<Vector3d> best;
@@ -133,7 +128,6 @@ struct RunResult
   double yaw;
 };
 
-// Feed a noisy constant-velocity spinning target.
 template<typename Filter>
 RunResult<Filter> run(
   const Vector3d & velocity, double spin, double seconds, const RunOpts & o = {})
@@ -160,7 +154,7 @@ RunResult<Filter> run(
 
 double wrap(double a) {return std::atan2(std::sin(a), std::cos(a));}
 
-}  // namespace
+}
 
 TEST(ArmorTracker, StationaryTargetEstimatesCentreAndNoSpin)
 {
@@ -205,8 +199,6 @@ TEST(ArmorTracker, SpinningWhileTranslatingRecoversVelocityAndRate)
 
 TEST(ArmorTracker, HandoffStepsYawAQuarterTurnAndSwapsRadius)
 {
-  // Panel at (2.7, 0) faces the camera at yaw pi; turn the chassis 50 deg
-  // clockwise so the k=1 panel (yaw pi + 40 deg) is the more head-on one.
   tp::ArmorEKF ekf(Vector3d(2.7, 0.0, 0.3), CAMERA, 0.0, iso(1e-4), ekf_params(0.30));
   ekf.state[tp::OTHER_R] = 0.24;
   ekf.state[YAW] -= 50.0 * M_PI / 180.0;
@@ -297,8 +289,6 @@ TEST(ArmorTracker, InnovationDiagnosticsRetainTheGatedPreUpdateResidual)
 
 TEST(ArmorTracker, BankRecoversTheSpinAfterABadFirstSecond)
 {
-  // A lone EKF fed 15cm noise for the first second (the head slewing in, in
-  // sim) locks onto a wrong spin on most seeds; the bank must not.
   const double w = 2.0 * M_PI * 1.5;
   int single = 0, bank = 0;
   for (unsigned seed = 0; seed < 8; ++seed) {
@@ -333,8 +323,6 @@ TEST(ArmorTracker, RayCovarianceIsDepthAlongTheRayAndLateralAcross)
 
 TEST(ArmorTracker, BankLocksSpinUnderHeavyDepthNoiseWithRayCovariance)
 {
-  // 12cm depth noise, 3cm lateral: the sim's range model at 3m. An isotropic
-  // 12cm R let w=0 explain the sweep; the ray covariance must not.
   const double w = 2.0 * M_PI * 2.0;
   int locked = 0;
   for (unsigned seed = 0; seed < 8; ++seed) {
@@ -361,7 +349,6 @@ TEST(ArmorTracker, BankLocksSpinUnderHeavyDepthNoiseWithRayCovariance)
   EXPECT_GE(locked, 7);
 }
 
-// Worst distance from a true panel to the nearest panel the state implies.
 template<typename Filter>
 double panel_error(const Filter & f, const Vector3d & centre, double yaw, double stagger)
 {
@@ -378,9 +365,7 @@ double panel_error(const Filter & f, const Vector3d & centre, double yaw, double
   return worst;
 }
 
-// Pair heights, the centre height, and every implied panel within 0.08 m of
-// a true one: a flipped dz puts a pair 0.09 m off. Noise alone reaches
-// 0.074 m on 3 of 16 seeds (0.060 on 1 of 10 numpy seeds), hence 7 of 8.
+// 7 of 8 seeds: noise alone fails some.
 template<typename Filter>
 int staggered_seeds_ok()
 {
@@ -429,8 +414,6 @@ TEST(ArmorTracker, OddHandoffFlipsDzAndItsCovariance)
 
 TEST(ArmorTracker, SinglePanelFacingUpdateHoldsAStillTargetsYaw)
 {
-  // One panel in view: without the facing update yaw random-walks and the
-  // centre swings round the panel.
   const Vector3d seen = *seen_panel(Vector3d(3.0, 0.0, 0.3), M_PI);
   std::mt19937 rng(0);
   std::optional<tp::ArmorTracker> tracker;
@@ -448,8 +431,6 @@ TEST(ArmorTracker, SinglePanelFacingUpdateHoldsAStillTargetsYaw)
 
 TEST(ArmorTracker, WeakHeadOnNormalKeepsTheFacingUpdate)
 {
-  // Head-on, roi_depth_node's normal yaw std reaches pi. A lone panel's normal
-  // that loose must leave the facing update in charge: same track as no normal.
   auto run = [](bool with_normal, double * yaw_err) {
       const Vector3d seen = *seen_panel(Vector3d(3.0, 0.0, 0.3), M_PI);
       std::mt19937 rng(0), yaw_rng(1);
@@ -479,14 +460,13 @@ TEST(ArmorTracker, WeakHeadOnNormalKeepsTheFacingUpdate)
 
 TEST(ArmorTracker, AccelerationTracksBrakingUnderSpin)
 {
-  // 4 m/s braking at 6 m/s^2 while spinning 1 Hz, as target_driver's path end.
   const double w = 2.0 * M_PI, a = -6.0;
   std::mt19937 rng(1);
   std::optional<tp::ArmorEKF> ekf;
   double vy = 4.0;
   for (int i = 0; i < static_cast<int>(1.2 / DT); ++i) {
     const double t = i * DT;
-    const double pre = std::max(0.0, t - 0.6);  // cruise 0.6 s, then brake
+    const double pre = std::max(0.0, t - 0.6);
     vy = 4.0 + a * pre;
     const Vector3d centre(3.0, -2.0 + 4.0 * t + 0.5 * a * pre * pre, 0.3);
     const auto seen = seen_panel(centre, 0.3 + w * t);
@@ -523,7 +503,6 @@ TEST(ArmorTracker, ZeroJerkIsConstantVelocity)
 namespace
 {
 
-// Park a non-spinning target 3 s, then start motion(t); return (t, still lead, state).
 std::vector<std::tuple<double, bool, tp::State>> parked_then(
   const std::function<std::pair<Vector3d, double>(double)> & motion, unsigned seed = 0)
 {
@@ -547,7 +526,7 @@ std::vector<std::tuple<double, bool, tp::State>> parked_then(
   return log;
 }
 
-}  // namespace
+}
 
 TEST(ArmorTracker, ParkedTargetIsLedByTheStillHypothesis)
 {
@@ -562,7 +541,6 @@ TEST(ArmorTracker, ParkedTargetIsLedByTheStillHypothesis)
 
 TEST(ArmorTracker, ParkedTargetThatDrivesOffLeavesTheStillHypothesisFast)
 {
-  // 6 m/s^2 across the view, the braking figure target_driver uses.
   const auto log = parked_then(
     [](double t) {return std::make_pair(Vector3d(3.0, 3.0 * t * t, 0.3), M_PI);});
   std::optional<double> left;
@@ -640,9 +618,6 @@ TEST(ArmorTracker, FacingUpdateConstrainsBothCorrelatedRadii)
 
 TEST(ArmorTracker, BankFollowsAMatchSpinUp)
 {
-  // The sim match ghosts: still, then 20 rad/s^2 up to 3*pi rad/s. Half a
-  // second after the ramp ends the default spin noise has halved the 5 rad/s^2
-  // filter's lag.
   const double omega = 3.0 * M_PI, accel = 20.0, start = 1.0, ramp = omega / accel;
   auto lag = [&](double q_yaw_accel) {
       double error = 0.0;
@@ -680,13 +655,12 @@ namespace
 
 struct NormalRun
 {
-  double lock_s;  // first time w stays within 10% of the truth to the end
-  double yaw_err;  // mean |yaw error| mod a quarter turn over the last second
-  int rejected;  // by the lead's normal gate
+  double lock_s;
+  double yaw_err;
+  int rejected;
 };
 
-// A target spinning in place at w, every panel within 75 degrees in view.
-// yaw_noise < 0: no normals; flip_p: IPPE's mirror (reflected about the ray).
+// yaw_noise < 0: no normals. flip_p: chance of IPPE's mirrored normal.
 NormalRun normal_run(unsigned seed, double w, double yaw_noise, double flip_p = 0.0)
 {
   std::mt19937 rng(seed);
@@ -733,11 +707,10 @@ NormalRun normal_run(unsigned seed, double w, double yaw_noise, double flip_p = 
   return {lock_s.value_or(seconds), yaw_err / n_err, tracker->best().n_normal_rejected};
 }
 
-}  // namespace
+}
 
 TEST(ArmorTracker, MeasuredNormalsLockSpinAndYawFaster)
 {
-  // 10 rad/s sits between the bank's 7 and 13 rad/s seeds; normals at 0.1 rad.
   double lock_without = 0.0, lock_with = 0.0, yaw_without = 0.0, yaw_with = 0.0;
   for (unsigned seed = 0; seed < 8; ++seed) {
     const auto a = normal_run(seed, 10.0, -1.0), b = normal_run(seed, 10.0, 0.1);
@@ -757,7 +730,6 @@ TEST(ArmorTracker, FlippedNormalIsGatedOut)
   tp::ArmorEKF ekf(Vector3d(2.7, 0.0, 0.3), CAMERA, 0.0, iso(1e-4), ekf_params(0.30));
   ekf.P(YAW, YAW) = 0.05 * 0.05;
   const tp::State before = ekf.state;
-  // Seen 40 degrees off: the mirrored solution is 80 degrees out.
   EXPECT_FALSE(ekf.update_yaw({before[YAW] + 80.0 * M_PI / 180.0, 0.1}));
   EXPECT_EQ(ekf.state, before);
   EXPECT_GT(ekf.last_yaw_nis, 10.83);
@@ -779,7 +751,6 @@ TEST(ArmorTracker, FlippedNormalsAreRejectedAndDoNotDragTheSpin)
 
 TEST(ArmorTracker, NoNormalIsTodaysBehaviour)
 {
-  // has_normal false reaches step() as nullopt: identical to the old call.
   auto run_bank = [](bool explicit_none) {
       std::mt19937 rng(3);
       std::optional<tp::ArmorTracker> tracker;

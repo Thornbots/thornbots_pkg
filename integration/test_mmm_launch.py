@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Exercise the in-stack mapping coordinator against Gazebo and a fake MCB."""
 import copy
 import json
 import math
@@ -38,7 +37,6 @@ from tf2_ros import Buffer, TransformException, TransformListener
 
 
 def generate_test_description():
-    """Run the actual sim and robot entrypoints in the test's isolated domain."""
     directory = tempfile.mkdtemp(prefix='mmm-integration-')
     sim = IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(
         get_package_share_directory('sim'), 'launch', 'sim.launch.py')),
@@ -59,8 +57,6 @@ def generate_test_description():
 
 
 class TestMmmFlow(unittest.TestCase):
-    """MCB echoes all Jetson transactions and controls the fake operator inputs."""
-
     def test_start_drive_return_save(self, directory):
         rclpy.init()
         node = rclpy.create_node('fake_mcb_mmm_test')
@@ -122,7 +118,6 @@ class TestMmmFlow(unittest.TestCase):
 
         try:
             wait(lambda: evidence['pose'] is not None and 0 in evidence['events'])
-            # Let the mapping lifecycle and first map settle before requesting reset.
             until = time.monotonic() + 3
             wait(lambda: time.monotonic() >= until)
             evidence['odd'] = 1
@@ -142,7 +137,7 @@ class TestMmmFlow(unittest.TestCase):
             boots = list(Path(directory).glob('mmm-*/boot.json'))
             self.assertEqual(len(boots), 2)
             boot_path = next(path for path in boots if path != first_boot)
-            bad_scan()  # Ready saves must recover from late scans, too.
+            bad_scan()
             until = time.monotonic() + 2.0
             wait(lambda: time.monotonic() >= until)
             start = evidence['pose'].x
@@ -159,7 +154,6 @@ class TestMmmFlow(unittest.TestCase):
                     command(0.0)
                     return
                 p, q = tf.transform.translation, tf.transform.rotation
-                # Re-park inside the wider gate without returning to the exact boot mark.
                 dx, dy = boot['root'][0] + 0.4 - p.x, boot['root'][1] - p.y
                 yaw = math.atan2(2 * (q.w * q.z + q.x * q.y),
                                  1 - 2 * (q.y * q.y + q.z * q.z))

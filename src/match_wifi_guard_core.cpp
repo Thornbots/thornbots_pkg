@@ -50,4 +50,4 @@ bool write_wifi_off_request(const std::string &path, std::string &error) {
   }
   return ok;
 }
-}  // namespace thornbots_pkg
+}

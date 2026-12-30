@@ -37,7 +37,7 @@ tp::ManagedModel model(double t = 1.0, double q = 0.8)
   m.z_offset = {0.05, -0.05};
   return m;
 }
-}  // namespace
+}
 
 TEST(TargetConfidence, HoldsDecayedPeakAgainstLowerScore)
 {

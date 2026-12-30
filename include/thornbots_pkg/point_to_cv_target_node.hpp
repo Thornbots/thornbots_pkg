@@ -12,16 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// ROS wrapper for point_to_cv_target_core.hpp: idle looks while no target is
-// tracked. The MCB plans aim and fire from the relayed /cv/target_state.
-//
-// /cv/target_state sets target-active until clear or assignment-link expiry.
-// Each publish tick sends an odom-frame idle CVTarget only while
-// no target is active. See README.md.
-//
-// The protected members are seams for test/test_point_to_cv_target_node.cpp:
-// the clock and the outgoing publishes.
-
 #ifndef THORNBOTS_PKG__POINT_TO_CV_TARGET_NODE_HPP_
 #define THORNBOTS_PKG__POINT_TO_CV_TARGET_NODE_HPP_
 
@@ -59,23 +49,17 @@ protected:
   void on_target_state(dji_serial_bridge::msg::TargetState::ConstSharedPtr msg);
   void on_ref_sys(const dji_serial_bridge::msg::RefSysStatus & msg);
   void on_lidar_tracks(msg::LidarTrackArray::ConstSharedPtr msg);
-  // The odom track to look at now, or nullopt.
   std::optional<lidar::Track> lidar_look(const rclcpp::Time & now, const Vector3d & gun);
   void check_timeout();
   void on_publish_tick();
 
-  // The muzzle's odom (position, yaw), or nullopt: its newest TF, or with
-  // allow_latest_tf:=false the one stamped tf_lookup_lag_s before now.
   std::optional<std::pair<Vector3d, double>> gun_pose();
-  // Throws tf2::TransformException; see allow_latest_tf_.
   geometry_msgs::msg::TransformStamped lookup_tf(
     const std::string & target, const std::string & source, double lag_s);
   void count_latest_tf_fallback();
-  // nullopt until there is a muzzle pose or a previously sent point.
   std::optional<Vector3d> idle_point_now(const rclcpp::Time & now);
   virtual rclcpp::Time clock_now() const {return get_clock()->now();}
 
-  // Unset tick/ack functions mean the bench topic is off.
   std::function<void(const dji_serial_bridge::msg::CVTarget &)> send_target_;
   std::function<void(const std_msgs::msg::Header &)> send_tick_, send_ack_;
 
@@ -84,24 +68,22 @@ protected:
   IdleLook idle_;
   std::string idle_direction_;
   bool blue_ = false;
-  bool explicit_team_ = false;  // blue_ was configured; only an assigned robot_id changes it
+  bool explicit_team_ = false;
   double red_start_x_, red_start_y_, blue_start_x_, blue_start_y_;
   std::optional<Vector3d> idle_zone_;
   double idle_height_m_, idle_rate_rad_s_, idle_switch_rad_;
   std::optional<Vector3d> last_sent_point_;
-  // lidar_looks: arrays waiting for their capture-time TF, then the newest one in odom.
   std::deque<msg::LidarTrackArray::ConstSharedPtr> pending_tracks_;
   std::vector<lidar::Track> tracks_;
   lidar::LookPicker picker_;
 
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
-  // Robot default true: take the newest TF. Simulation lockstep sets false so
-  // a lookup is at a stamp, never at whatever TF happened to arrive last.
+  // false only in lockstep simulation: look up by stamp, not by whatever TF arrived last.
   bool allow_latest_tf_ = true;
   double tf_lookup_lag_s_ = 0.0, nav_tf_lookup_lag_s_ = 0.0;
   uint32_t latest_tf_fallbacks_ = 0;
-  std::set<std::string> tf_seen_;  // frame pairs that have resolved once
+  std::set<std::string> tf_seen_;
 
   bool target_active_ = false;
   dji_serial_bridge::msg::TargetState::ConstSharedPtr latest_state_;
@@ -121,6 +103,6 @@ private:
   bool epoch_failed_ = false;
 };
 
-}  // namespace thornbots_pkg
+}
 
-#endif  // THORNBOTS_PKG__POINT_TO_CV_TARGET_NODE_HPP_
+#endif

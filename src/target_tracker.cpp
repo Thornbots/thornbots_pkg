@@ -12,15 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Track the selected robot as a spinning 4-panel armor model.
-// /cv/robot_panels (target_selector's robot, winner first) -> /cv/target_state
-// (TargetState, odom), from armor_tracker.hpp's ArmorTracker. Capture time is
-// the detection stamp less camera_latency_s; each detection waits (up to
-// tf_max_wait_s) for the camera's TF at that time, and the state is predicted
-// to its publish time and stamped with it. /cv/tracker/measurement echoes each
-// folded-in detection's header, so a bench can pace on the tracker's input.
-// See README.md's ### target_tracker.
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -63,64 +54,47 @@ public:
       "measurement_topic", std::string("/cv/tracker/measurement"));
     odom_frame_ = declare_parameter("odom_frame", std::string("odom"));
     pose_latency_s_ = declare_parameter("pose_latency_s", 0.01);
-    // Unmeasured on hardware (../../docs/ROADMAP.md, track B); match the emulator's in sim.
     camera_latency_s_ = declare_parameter("camera_latency_s", 0.0);
     track_max_gap_s_ = declare_parameter("track_max_gap_s", 0.5);
     confidence_tau_s_ = declare_parameter("confidence_decay_tau_s", 0.60);
     decay_confidence(0.0, 0.0, confidence_tau_s_);
-    // How long a detection waits for the camera's TF at its capture time
-    // before it is dropped; never matched to a newer pose. See README.md.
     tf_max_wait_s_ = declare_parameter("tf_max_wait_s", 0.25);
-    // Simulation only (0 = off): wait until TF is this far past the capture query.
+    // Lockstep simulation only; 0 is off.
     tf_lookahead_s_ = declare_parameter("tf_lookahead_s", 0.0);
-    // Lockstep simulation only: model the update as taking process_delay_s of sim time
-    // (rounded up to process_align_s), run at that sim time and stamp it so, instead of
-    // whenever the TF happens to arrive. Negative keeps the arrival-driven behavior.
+    // Lockstep simulation only; negative keeps arrival-driven updates.
     process_delay_s_ = declare_parameter("process_delay_s", -1.0);
     process_align_s_ = declare_parameter("process_align_s", 0.001);
-    params_.ekf.radius = declare_parameter("panel_radius_m", 0.27);  // both pairs, initial
+    params_.ekf.radius = declare_parameter("panel_radius_m", 0.27);  // m, both pairs, initial
     meas_noise_base_m_ = declare_parameter("meas_noise_base_m", 0.03);
     meas_noise_range_coeff_ = declare_parameter("meas_noise_range_coeff", 0.01);  // * range^2
     meas_noise_lateral_m_ = declare_parameter("meas_noise_lateral_m", 0.04);  // across the ray
-    params_.ekf.q_accel = declare_parameter("process_noise_accel", 2.0);  // m/s^2, centre
-    // White jerk (m/s^3) on a Singer acceleration decaying over
-    // accel_time_constant_s; kept well under the spin's bandwidth.
+    params_.ekf.q_accel = declare_parameter("process_noise_accel", 2.0);  // m/s^2
+    // m/s^3. Do not loosen: panel swing would then read as a jinking centre.
     params_.ekf.q_jerk = declare_parameter("process_noise_jerk", 3.0);
     params_.ekf.accel_tau_s = declare_parameter("accel_time_constant_s", 1.0);
-    // A panel seen alone faces the camera within about this (rad).
-    single_panel_yaw_std_ = declare_parameter("single_panel_yaw_std", 0.3);
-    // Fold in PanelDetection.normal's yaw when has_normal (else the facing update);
-    // std = max(normal_yaw_std, floor), chi-square(1) gate against a flipped pose.
+    single_panel_yaw_std_ = declare_parameter("single_panel_yaw_std", 0.3);  // rad
     use_measured_normal_ = declare_parameter("use_measured_normal", true);
     normal_yaw_std_floor_ = declare_parameter("normal_yaw_std_floor", 0.05);  // rad
-    normal_gate_nis_ = declare_parameter("normal_gate_nis", 10.83);  // 99.9%
+    normal_gate_nis_ = declare_parameter("normal_gate_nis", 10.83);  // chi-square(1), 99.9%
     params_.ekf.q_yaw_accel = declare_parameter(
       "process_noise_yaw_accel", params_.ekf.q_yaw_accel);  // rad/s^2
     params_.ekf.q_radius = declare_parameter("process_noise_radius", 0.02);  // m/sqrt(s)
     params_.ekf.radius_prior_std = declare_parameter("radius_prior_std", 0.05);  // m
     log_innovations_ = declare_parameter("log_innovations", false);
-    // A parked, non-spinning hypothesis; hands the lead back once the summed
-    // log-likelihood ratio passes still_exit_llr. See README.md.
     params_.still = declare_parameter("still_hypothesis", true);
     params_.ekf.q_still_pos = declare_parameter("still_process_noise_pos", 0.02);
     params_.ekf.q_still_yaw = declare_parameter("still_process_noise_yaw", 0.05);
     params_.still_exit_llr = declare_parameter("still_exit_llr", 15.0);
-    // chi-square(3) gate; max_outliers in a row re-seed the position.
-    gate_nis_ = declare_parameter("gate_nis", 16.3);
+    gate_nis_ = declare_parameter("gate_nis", 16.3);  // chi-square(3), 99.9%
     max_outliers_ = static_cast<int>(declare_parameter("max_outliers", 3));
 
-    // The listener's own callback group and thread: a slow update can't back
-    // up /tf, and lookups here never block. See README.md.
+    // The listener needs its own thread: a slow update would back up /tf.
     tf_buffer_ = std::make_shared<tf2_ros::Buffer>(get_clock());
     tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_, this, true);
 
     pub_ = create_publisher<TargetState>(output_topic_, 10);
     measurement_pub_ = create_publisher<std_msgs::msg::Header>(measurement_topic_, 10);
-    // Set by the estimation bench only: echo each /clock update once now()
-    // reads it, so a lockstep bench sends detections only after it lands.
     const auto clock_ack_topic = declare_parameter("clock_ack_topic", std::string(""));
-    // Lockstep: a Header carrying a detection's stamp when it produces no TargetState
-    // (empty frame, or dropped for missing TF); otherwise the bridge's TX ack answers.
     const auto none_topic = declare_parameter("target_state_none_topic", std::string(""));
     if (!none_topic.empty()) {
       none_pub_ = create_publisher<std_msgs::msg::Header>(none_topic, 100);
@@ -139,16 +113,15 @@ public:
     sub_ =create_subscription<PanelDetectionArray>(
       robot_panels_topic_, 10, [this](PanelDetectionArray::ConstSharedPtr msg) {
         if (!msg->detections.empty() || process_delay_s_ >= 0.0 || tracker_) {
-          // With a processing delay an empty frame waits its turn too, so its none-mark
-          // cannot reach a lockstep chain before an earlier frame's TargetState.
+          // With a processing delay an empty frame waits too, so its mark
+          // cannot overtake an earlier TargetState.
           waiting_.emplace_back(msg, now());
           drain();
         } else {
           publish_empty(*msg, now());
         }
       });
-    // Wall-clock retries: a bench that holds sim time until this node
-    // publishes would never let a sim-time retry fire.
+    // Wall clock: a lockstep bench holds sim time until this node publishes.
     drain_timer_ = create_wall_timer(5ms, [this]() {drain();});
     log_timer_ = rclcpp::create_timer(this, get_clock(), 5s, [this]() {log_tf_waits();});
 
@@ -167,7 +140,6 @@ private:
            rclcpp::Duration::from_seconds(camera_latency_s_);
   }
 
-  // Process waiting detections, oldest first, once TF covers each capture time.
   void drain()
   {
     while (!waiting_.empty()) {
@@ -194,8 +166,7 @@ private:
       const rclcpp::Time query = capture_time(*msg) +
         rclcpp::Duration::from_seconds(pose_latency_s_);
       std::string error;
-      // A sample exactly at the query is interpolated at ratio 0 (1 ulp off) once a newer one
-      // has arrived, so a lockstep run waits until one has.
+      // tf2 returns 1 ulp off for a sample exactly at the query once a newer one arrives.
       if (tf_lookahead_s_ > 0.0 && waited_s <= tf_max_wait_s_ &&
         tf_behind(camera_frame, query + rclcpp::Duration::from_seconds(tf_lookahead_s_)))
       {
@@ -204,7 +175,7 @@ private:
       auto tf = lookup(camera_frame, query, error);
       if (!tf) {
         if (waited_s <= tf_max_wait_s_ && tf_behind(camera_frame, query)) {
-          return;  // TF hasn't reached the capture time yet
+          return;
         }
         // The listener thread may have caught up since the first lookup.
         tf = lookup(camera_frame, query, error);
@@ -289,7 +260,6 @@ private:
     }
   }
 
-  // True if the newest camera TF is older than query (worth waiting for).
   bool tf_behind(const std::string & camera_frame, const rclcpp::Time & query) const
   {
     try {
@@ -297,7 +267,7 @@ private:
         odom_frame_, camera_frame, tf2::TimePointZero);
       return rclcpp::Time(newest.header.stamp, query.get_clock_type()) < query;
     } catch (const tf2::TransformException &) {
-      return true;  // no TF yet at all: the tree may still be coming up
+      return true;  // no TF yet at all
     }
   }
 
@@ -327,7 +297,6 @@ private:
     tf_drops_ = 0;
   }
 
-  // The panel normal's yaw in odom; none when unusable or near vertical.
   std::optional<YawMeasurement> measured_normal(
     const dji_serial_bridge::msg::PanelDetection & det, const Eigen::Matrix3d & rot) const
   {
@@ -440,7 +409,6 @@ private:
       return;
     }
 
-    // TargetState describes the target now: predict to the publish time.
     const rclcpp::Time now_t = due ? std::max(*due, stamp) : std::max(now(), stamp);
     lags_.push_back((now_t - stamp).seconds());
     const auto [s, P] = tracker_->predicted(now_t.seconds());
@@ -495,7 +463,7 @@ private:
   double single_panel_yaw_std_, gate_nis_;
   bool use_measured_normal_;
   double normal_yaw_std_floor_, normal_gate_nis_;
-  int normals_accepted_ = 0, normals_rejected_ = 0;  // since the last log line (lead filter)
+  int normals_accepted_ = 0, normals_rejected_ = 0;
   int max_outliers_;
   bool log_innovations_;
   TrackerParams params_;
@@ -509,7 +477,7 @@ private:
   rclcpp::TimerBase::SharedPtr drain_timer_, log_timer_;
 
   std::deque<std::pair<PanelDetectionArray::ConstSharedPtr, rclcpp::Time>> waiting_;
-  std::vector<double> tf_waits_, lags_;  // s: TF wait, capture to update
+  std::vector<double> tf_waits_, lags_;  // s
   int tf_drops_ = 0;
   std::optional<uint32_t> track_id_;
   std::optional<rclcpp::Time> last_stamp_;
@@ -521,4 +489,4 @@ std::shared_ptr<rclcpp::Node> make_target_tracker(const rclcpp::NodeOptions & op
 {
   return std::make_shared<TargetTracker>(options);
 }
-}  // namespace thornbots_pkg
+}

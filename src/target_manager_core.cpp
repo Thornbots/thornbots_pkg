@@ -52,11 +52,11 @@ Eigen::Vector3d panel_at(const ManagedModel & m, int k, double t)
   return center_at(m, t) + Eigen::Vector3d(
     m.radius[k % 2] * std::cos(yaw), m.radius[k % 2] * std::sin(yaw), m.z_offset[k % 2]);
 }
-}  // namespace
+}
 
 double model_drift(const ManagedModel & a, const ManagedModel & b, double now_s, double horizon_s)
 {
-  // One cyclic correspondence for both times preserves physical panel identity.
+  // One correspondence for both times, so panels cannot swap identity between them.
   double best = std::numeric_limits<double>::infinity();
   for (int shift = 0; shift < 4; ++shift) {
     double distance = 0.0;
@@ -122,7 +122,7 @@ TargetEvent TargetManager::evaluate(double now_s)
   const bool replacement = held_ && (m.track_id != held_->track_id || m.reset);
   if (confidence <= params_.clear_confidence ||
     (replacement && confidence < params_.assign_confidence)) {return clear();}
-  // A same-id filter reset must reset the receiver's planner as well.
+  // A same-id filter reset must reset the MCB's planner too.
   if (replacement && m.reset && held_->track_id == m.track_id) {
     clear();
     clear_before_assign_ = true;
@@ -135,7 +135,7 @@ TargetEvent TargetManager::evaluate(double now_s)
   } else if (now_s - last_sent_s_ >= params_.refresh_s && m.detection_s > held_->detection_s) {
     event = TargetEvent::Refresh;
   }
-  // Reset is an edge, including on suppressed inputs and subsequent timer ticks.
+  // Reset is an edge: report it once.
   candidate_->reset = false;
   if (event != TargetEvent::None) {
     held_ = m;
@@ -143,4 +143,4 @@ TargetEvent TargetManager::evaluate(double now_s)
   }
   return event;
 }
-}  // namespace thornbots_pkg
+}

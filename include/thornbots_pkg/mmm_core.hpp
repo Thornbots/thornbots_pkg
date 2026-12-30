@@ -31,7 +31,6 @@ struct Pose
 };
 
 enum class SpawnCheck {Boot, Save};
-// Raw MCB odometry boots at (0, 0) for either team.
 bool near_raw_start(double x, double y, SpawnCheck check);
 
 class StartGate
@@ -67,7 +66,6 @@ class Protocol
 public:
   Protocol(std::function<void(int)> send, std::function<void(int)> dispatch,
     std::function<void(std::string)> warn);
-  // Only 2/4/6 are transactions; tick owns the independent zero heartbeat.
   void reset_session();
   bool request(int number, double now);
   void receive(int number, double now);
@@ -106,10 +104,9 @@ public:
   explicit Workflow(Protocol & protocol);
   void start_session();
   void setup_result(bool mapping_mode, bool success);
-  // The MCB enters Done on any save from Ready, so a non-Ready save there needs a 4.
   void save_requested(SaveDecision decision);
   void save_result(bool ready_save, bool success);
-  // Call after Protocol::tick; pose evidence selects 2/4 only after mapping setup.
+  // Call after Protocol::tick.
   void tick(bool at_start, double now);
 
 private:
@@ -119,5 +116,5 @@ private:
   bool mapping_ready_ = false;
   bool recovering_ready_ = false;
 };
-}  // namespace thornbots_pkg::mmm
-#endif  // THORNBOTS_PKG__MMM_CORE_HPP_
+}
+#endif

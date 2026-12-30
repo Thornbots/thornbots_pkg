@@ -12,11 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Node-level checks for point_to_cv_target without spinning or a ROS graph:
-// the publish tick, the consumer acknowledgment and the subscription
-// contract. The clock and outgoing publishes are replaced through the node's
-// protected seams.
-
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -130,7 +125,6 @@ protected:
     return std::make_shared<Probe>(options);
   }
 
-  // map->odom known at 0 and 0.1 s only, so a later track must wait.
   static std::shared_ptr<Probe> make_strict_with_map()
   {
     auto node = make();
@@ -157,7 +151,7 @@ protected:
   }
 };
 
-}  // namespace
+}
 
 TEST_F(NodeTest, NoTargetTickPublishesAnIdleLookWithHitTurnPermission)
 {
@@ -169,7 +163,7 @@ TEST_F(NodeTest, NoTargetTickPublishesAnIdleLookWithHitTurnPermission)
   node->on_publish_tick();
   ASSERT_EQ(points.size(), 1u);
   EXPECT_TRUE(points.back().turn_to_hit);
-  EXPECT_FALSE(points.back().type_c_based_patrol);  // mcb_relay owns the flag
+  EXPECT_FALSE(points.back().type_c_based_patrol);
   EXPECT_EQ(points.back().header.frame_id, "odom");
   ASSERT_EQ(ticks.size(), 1u);
   EXPECT_EQ(ticks[0], points[0].header);
@@ -190,7 +184,7 @@ TEST_F(NodeTest, ActiveTargetTickSendsNoPointButStillTicks)
   EXPECT_TRUE(points.empty());
   ASSERT_EQ(ticks.size(), 3u);
   for (const auto & tick : ticks) {
-    EXPECT_TRUE(tick.frame_id.empty());  // no point was published
+    EXPECT_TRUE(tick.frame_id.empty());
   }
   EXPECT_EQ(rclcpp::Time(ticks[2].stamp).nanoseconds(), 173000000);
 }
@@ -208,7 +202,6 @@ TEST_F(NodeTest, IdleResumesAtReceiptBasedLinkExpiry)
   node->capture(&points, &ticks);
   node->on_publish_tick();
   EXPECT_TRUE(points.empty());
-  // Link expiry is exactly 0.6 s from receipt, independent of both carried ages.
   node->time_ns(924999999);
   node->on_publish_tick();
   EXPECT_TRUE(points.empty());
@@ -217,7 +210,6 @@ TEST_F(NodeTest, IdleResumesAtReceiptBasedLinkExpiry)
   ASSERT_EQ(points.size(), 1u);
   EXPECT_TRUE(points.back().turn_to_hit);
   EXPECT_FALSE(node->active());
-  // A new state ends idling at once.
   node->time_ns(950000000);
   node->on_target_state(state(950000000));
   node->on_publish_tick();
@@ -371,7 +363,6 @@ TEST_F(NodeTest, IdleZoneUsesFieldNavigationToRawTransformForBothTeams)
 
 TEST_F(NodeTest, ExplicitTeamHoldsUntilTheRefereeAssignsOne)
 {
-  // Zone x in odom with navigation at the origin: blue looks at red's -2.7, red at blue's 4.1.
   const auto look = [](Probe & node, int64_t at) {
       node.time_ns(at);
       node.idle_point();
@@ -388,14 +379,14 @@ TEST_F(NodeTest, ExplicitTeamHoldsUntilTheRefereeAssignsOne)
     EXPECT_NEAR(look(*node, 1000000000LL), enemy, 1e-6);
     dji_serial_bridge::msg::RefSysStatus referee;
     referee.delta_angle_got_hit_in = 123.0F;
-    referee.robot_id = 0;  // unassigned: the blue bit reads 0
+    referee.robot_id = 0;
     node->on_ref_sys(referee);
     EXPECT_NEAR(look(*node, 30000000000LL), enemy, 1e-6);
-    referee.robot_id = blue ? 7 : 107;  // the referee disagrees and wins
+    referee.robot_id = blue ? 7 : 107;
     referee.is_on_blue_team = !blue;
     node->on_ref_sys(referee);
     EXPECT_NEAR(look(*node, 60000000000LL), own, 1e-6);
-    referee.robot_id = 0;  // a dropout keeps the assigned team
+    referee.robot_id = 0;
     referee.is_on_blue_team = false;
     node->on_ref_sys(referee);
     EXPECT_NEAR(look(*node, 90000000000LL), own, 1e-6);
@@ -448,7 +439,7 @@ TEST_F(NodeTest, HitTurnPermissionFollowsIdleVersusTargetFrames)
   EXPECT_TRUE(points.back().turn_to_hit);
   node->on_target_state(state(100000000));
   node->on_publish_tick();
-  EXPECT_EQ(points.size(), 1u);  // target state carries the aim; no hit turn frame
+  EXPECT_EQ(points.size(), 1u);
   node->time_ns(800000000);
   node->on_publish_tick();
   ASSERT_EQ(points.size(), 2u);
@@ -472,7 +463,6 @@ TEST_F(NodeTest, NoIdlePointIsSentUntilTheMuzzlePoseIsKnown)
   ASSERT_EQ(ticks.size(), 2u);
   EXPECT_EQ(ticks.back().frame_id, "");
 
-  // Muzzle at (3, 2) facing +y: the first point lies along that bearing, not at the origin.
   geometry_msgs::msg::TransformStamped tf;
   tf.header.frame_id = "odom";
   tf.child_frame_id = "muzzle";
@@ -498,7 +488,7 @@ TEST_F(NodeTest, TeamChangeWithoutMuzzlePoseSendsNoPoint)
   ASSERT_EQ(points.size(), 1u);
   node->clear_transforms();
   node->on_publish_tick();
-  ASSERT_EQ(points.size(), 2u);  // the last point is held
+  ASSERT_EQ(points.size(), 2u);
   EXPECT_EQ(points[1].x, points[0].x);
   dji_serial_bridge::msg::RefSysStatus ref;
   ref.delta_angle_got_hit_in = 123.0;
@@ -519,16 +509,16 @@ TEST_F(NodeTest, StrictTfReadsTheStampedPoseAndCountsMissesOnlyOnceTheTreeIsUp)
   std::vector<Header> ticks;
   node->capture(&points, &ticks);
   node->time_ns(140000000);
-  node->on_publish_tick();  // no TF at all yet: not a fallback
+  node->on_publish_tick();
   EXPECT_EQ(node->fallbacks(), 0u);
-  node->navigation_transform(0.0, 0.0);  // static, so only the stamped gun TF is in question
+  node->navigation_transform(0.0, 0.0);
   node->gun_transform_at(100000000, 1.0);
   node->gun_transform_at(130000000, 4.0);
-  node->on_publish_tick();  // 120 ms lies inside [100, 130] ms: interpolated, not latest
+  node->on_publish_tick();
   EXPECT_EQ(node->fallbacks(), 0u);
   EXPECT_EQ(points.size(), 1u);
   node->time_ns(300000000);
-  node->on_publish_tick();  // 280 ms is past the newest TF: the robot would fall back to latest
+  node->on_publish_tick();
   EXPECT_GE(node->fallbacks(), 1u);
 }
 
@@ -561,7 +551,6 @@ TEST_F(NodeTest, FloatRearHitsHoldButSentinelDoesNot)
 
 namespace
 {
-// One lidar track at (x, y) in map, captured at ns.
 tp::msg::LidarTrackArray::ConstSharedPtr tracks(
   int64_t ns, double x, double y, uint8_t label = tp::msg::LidarTrack::UNCHECKED)
 {
@@ -588,19 +577,19 @@ geometry_msgs::msg::TransformStamped map_to_odom(int64_t ns, double x)
   tf.transform.rotation.w = 1.0;
   return tf;
 }
-}  // namespace
+}
 
 TEST_F(NodeTest, LidarLooksTurnToATrackAtTheIdleRate)
 {
   auto node = make();
   node->gun_transform();
   node->set_transform(map_to_odom(0, 1.0));
-  node->on_lidar_tracks(tracks(123000000, 1.0, 2.0));  // odom (0, 2): 90 degrees left
+  node->on_lidar_tracks(tracks(123000000, 1.0, 2.0));
   auto point = node->idle_point();
   EXPECT_NEAR(std::atan2(point.y(), point.x()), 0.0, 1e-6);
   node->time_ns(223000000);
   point = node->idle_point();
-  EXPECT_NEAR(std::atan2(point.y(), point.x()), 0.05, 1e-6);  // 0.5 rad/s
+  EXPECT_NEAR(std::atan2(point.y(), point.x()), 0.05, 1e-6);
   EXPECT_NEAR(point.z(), 0.15, 1e-6);
   for (int i = 0; i < 40; ++i) {
     const int64_t ns = 323000000 + i * 100000000LL;
@@ -619,7 +608,7 @@ TEST_F(NodeTest, LidarLooksDropCheckedAndStaleTracks)
   node->set_transform(map_to_odom(0, 0.0));
   node->on_lidar_tracks(tracks(123000000, 0.0, 2.0));
   node->idle_point();
-  node->time_ns(700000000);  // 0.58 s old: hold again, straight ahead
+  node->time_ns(700000000);
   EXPECT_NEAR(node->idle_point().y(), 0.0, 1e-6);
   node->on_lidar_tracks(tracks(700000000, 0.0, 2.0, tp::msg::LidarTrack::CHECKED_EMPTY));
   node->idle_point();
@@ -635,7 +624,7 @@ TEST_F(NodeTest, LidarTracksWaitForTheirCaptureTimeTfWithoutCountingAFallback)
   node->time_ns(250000000);
   EXPECT_NEAR(node->idle_point().y(), 0.0, 1e-6);
   EXPECT_EQ(node->fallbacks(), 0u);
-  node->set_dynamic_transform(map_to_odom(200000000, 0.0));  // now it covers the capture
+  node->set_dynamic_transform(map_to_odom(200000000, 0.0));
   node->idle_point();
   node->time_ns(350000000);
   EXPECT_NEAR(std::atan2(node->idle_point().y(), node->idle_point().x()), 0.05, 1e-6);
@@ -644,8 +633,6 @@ TEST_F(NodeTest, LidarTracksWaitForTheirCaptureTimeTfWithoutCountingAFallback)
 
 namespace
 {
-// Idle otherwise holds the gun bearing (y = 0), so y tells whether an unchecked track
-// 90 degrees left, which the camera never settles, has the head.
 int ticks_looking(Probe & node, double from, double to)
 {
   int looking = 0;
@@ -657,7 +644,7 @@ int ticks_looking(Probe & node, double from, double to)
   }
   return looking;
 }
-}  // namespace
+}
 
 TEST_F(NodeTest, ALidarLookEndsWithoutCameraFramesAndHitsDoNotRestartIt)
 {
@@ -671,8 +658,8 @@ TEST_F(NodeTest, ALidarLookEndsWithoutCameraFramesAndHitsDoNotRestartIt)
   ref.header.stamp = rclcpp::Time(int64_t{21000000000}, RCL_ROS_TIME);
   ref.delta_angle_got_hit_in = 0.0F;
   node->on_ref_sys(ref);
-  EXPECT_EQ(ticks_looking(*node, 21.0, 22.95), 0);  // the hit hold wins
-  EXPECT_GT(ticks_looking(*node, 23.1, 29.5), 60);  // then the rest of the look
+  EXPECT_EQ(ticks_looking(*node, 21.0, 22.95), 0);
+  EXPECT_GT(ticks_looking(*node, 23.1, 29.5), 60);
   EXPECT_EQ(ticks_looking(*node, 30.5, 39.0), 0);
 }
 
@@ -682,7 +669,7 @@ TEST_F(NodeTest, ANewTargetMakesSkippedTracksWorthALookAgain)
   node->gun_transform();
   node->set_transform(map_to_odom(0, 0.0));
   ticks_looking(*node, 1.0, 9.6);
-  EXPECT_EQ(ticks_looking(*node, 9.6, 10.0), 0);  // skipped until 19.5
+  EXPECT_EQ(ticks_looking(*node, 9.6, 10.0), 0);
   std::vector<CVTarget> points;
   std::vector<Header> ticks;
   node->capture(&points, &ticks);
@@ -693,7 +680,7 @@ TEST_F(NodeTest, ANewTargetMakesSkippedTracksWorthALookAgain)
   clear->clear = true;
   node->time_ns(10100000000);
   node->on_target_state(clear);
-  EXPECT_EQ(ticks_looking(*node, 10.2, 13.0), 0);  // the last enemy, dead ahead
+  EXPECT_EQ(ticks_looking(*node, 10.2, 13.0), 0);
   EXPECT_GT(ticks_looking(*node, 13.2, 16.0), 24);
 }
 
@@ -706,7 +693,7 @@ TEST_F(NodeTest, AMissingGunPoseDoesNotUseUpALook)
   std::vector<CVTarget> points;
   std::vector<Header> ticks;
   node->capture(&points, &ticks);
-  node->on_publish_tick();  // so there is a point to hold
+  node->on_publish_tick();
   node->clear_transforms();
   ticks_looking(*node, 3.0, 9.0);
   node->gun_transform();
@@ -717,7 +704,7 @@ TEST_F(NodeTest, AMissingGunPoseDoesNotUseUpALook)
 TEST_F(NodeTest, OnlyLidarLooksSubscribesToTracks)
 {
   const auto subscribed = [](Probe & node) {
-      // This node's own subscriptions: other tests may share the domain.
+      // Only this node's subscriptions: other tests may share the domain.
       return node.get_node_graph_interface()->get_subscriber_names_and_types_by_node(
         node.get_name(), node.get_namespace()).count("/lidar/tracks") > 0;
     };

@@ -18,7 +18,7 @@ namespace thornbots_pkg
 
 void AimFrames::add_raw(double stamp, const Eigen::Isometry3d & pose)
 {
-  // A >1 m single POSE step is a discontinuity; never interpolate across it.
+  // A >1 m step is a discontinuity: never interpolate across it.
   if (!raw_.empty() && (stamp < raw_.back().first ||
     (pose.translation() - raw_.back().second.translation()).norm() > 1.0))
   {
@@ -69,7 +69,7 @@ std::optional<Eigen::Isometry3d> AimFrames::navigation_to_aim(
 
 void AimFrames::add_navigation(int64_t stamp_ns, const Eigen::Isometry3d & pose)
 {
-  // A backwards stamp is a clock reset; a late old-epoch sample would block the queue.
+  // Clock reset: a late old-epoch sample would block the queue.
   if (!pending_.empty() && stamp_ns < pending_.back().first) {
     pending_.clear();
   }
@@ -99,4 +99,4 @@ std::vector<std::pair<int64_t, Eigen::Isometry3d>> AimFrames::take_navigation()
   return out;
 }
 
-}  // namespace thornbots_pkg
+}

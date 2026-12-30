@@ -48,8 +48,7 @@ bool sane_model(const ManagedModel & model);
 double model_drift(const ManagedModel & held, const ManagedModel & current,
   double now_s, double horizon_s);
 
-// The emitted baseline changes only on a send. Prediction for comparison uses
-// the MCB's constant acceleration and rigid spin, never the EKF's Singer model.
+// Drift uses the MCB's constant acceleration and rigid spin, not the EKF's Singer model.
 class TargetManager
 {
 public:
@@ -70,5 +69,5 @@ private:
   uint32_t released_track_ = 0;
   bool clear_before_assign_ = false;
 };
-}  // namespace thornbots_pkg
-#endif  // THORNBOTS_PKG__TARGET_MANAGER_CORE_HPP_
+}
+#endif

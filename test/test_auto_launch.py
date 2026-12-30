@@ -7,8 +7,6 @@
 # is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
 # either express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
-"""auto.launch.py declarations resolve with no arguments, as the robot service launches it."""
-
 from pathlib import Path
 
 from launch import LaunchContext
@@ -44,7 +42,6 @@ def _nodes(entities):
 
 
 def _resolve_real_hardware(value, **arguments):
-    """Perform the declarations and normalisation in order, as a launch would."""
     from launch.actions import OpaqueFunction
 
     context = LaunchContext()
@@ -68,7 +65,6 @@ def test_every_real_hardware_spelling_agrees(value, hardware):
         'dji_serial_bridge_node', 'mcb_relay', 'sllidar_node', 'waypoint_nav')]
     assert len(drivers) == 4
     assert [n.condition.evaluate(context) for n in drivers] == [hardware] * 4
-    # mmm_room defaults to use_sim_time; autosave_map to real_hardware.
     assert context.launch_configurations['mmm_room'] == ('false' if hardware else 'true')
     assert context.launch_configurations['autosave_map'] == ('true' if hardware else 'false')
 
@@ -152,7 +148,7 @@ def test_latencies_reach_the_tracker_as_floats(arguments, camera, pose):
             entity.visit(context)
     tracker, = [n for n in _nodes(description.entities) if n.node_executable == 'target_tracker']
     parameters, = evaluate_parameters(context, tracker._Node__parameters)
-    # target_tracker declares doubles, and rclcpp aborts it on an integer override.
+    # rclcpp aborts target_tracker on an integer override.
     for name, expected in (('camera_latency_s', camera), ('pose_latency_s', pose)):
         assert isinstance(parameters[name], float), name
         assert parameters[name] == expected
@@ -171,7 +167,6 @@ def test_selector_weights_reach_the_node_as_floats(weight, bonus):
             entity.visit(context)
     selector, = [n for n in _nodes(description.entities) if n.node_executable == 'target_selector']
     parameters, = evaluate_parameters(context, selector._Node__parameters)
-    # target_selector declares doubles, and rclcpp aborts it on an integer override.
     for name, expected in (('center_weight', weight), ('priority_class_bonus', bonus)):
         assert isinstance(parameters[name], float), name
         assert parameters[name] == float(expected)
@@ -196,7 +191,6 @@ def test_lidar_driver_respawns_after_a_failed_start(monkeypatch):
     nodes = {}
 
     class RecordingNode(launch_ros.actions.Node):
-
         def __init__(self, **kwargs):
             nodes[kwargs.get('name', kwargs['executable'])] = kwargs
             super().__init__(**kwargs)
@@ -208,7 +202,6 @@ def test_lidar_driver_respawns_after_a_failed_start(monkeypatch):
 
 
 def _description_with(environment, arguments=None):
-    """Perform the DDS environment actions and return the resulting process env."""
     import os
     from launch.actions import SetEnvironmentVariable, UnsetEnvironmentVariable
 
@@ -341,7 +334,6 @@ def test_one_detection_producer_per_mode(arguments, started):
                 action.visit(context)
     include, = _camera_includes(description.entities)
     assert int(include.condition.evaluate(context)) == started
-    # external leaves the producer to another launch; no node here may be a second one.
     assert not [n for n in _nodes(description.entities)
                 if n.node_package in ('sim', 'roi_depth_query', 'realsense_yolov8_nitros_bridge')]
 

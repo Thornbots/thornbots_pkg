@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Unit tests for mcb_relay_core.hpp's Relocalizer; no rclcpp.
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -27,7 +25,6 @@ using tp::Relocalizer;
 
 namespace
 {
-// Feed /odom at 100 Hz for a chassis moving at vx along x from x0 at t=0.
 void drive(Relocalizer & rel, double vx, double t_end, double dt = 0.01, double x0 = 0.0)
 {
   double t = 0.0;
@@ -37,7 +34,6 @@ void drive(Relocalizer & rel, double vx, double t_end, double dt = 0.01, double 
   }
 }
 
-// pytest.approx default tolerance: rel 1e-6, abs 1e-12.
 ::testing::AssertionResult approx(double a, double b)
 {
   const double tol = std::max(1e-6 * std::abs(b), 1e-12);
@@ -46,7 +42,7 @@ void drive(Relocalizer & rel, double vx, double t_end, double dt = 0.01, double 
   }
   return ::testing::AssertionFailure() << a << " != approx(" << b << ")";
 }
-}  // namespace
+}
 
 TEST(Relocalizer, StillOffsetSendsLocalizationPose)
 {
@@ -66,10 +62,8 @@ TEST(Relocalizer, MovingOffsetLandsWhereTheMcbWillBe)
   p.latency_std_s = 0.001;
   Relocalizer rel(p);
   drive(rel, 2.0, 0.5);
-  // Localization at t=0.4 says we were 0.1 m further on than /odom did.
   const auto out = rel.decide(0.4, 2.0 * 0.4 + 0.1, 0.0, 1e-6, 0.52);
   ASSERT_TRUE(out);
-  // /odom carries the MCB send-start stamp, so predict exactly to apply_t.
   const double mcb_odom_at_apply = 2.0 * out->apply_t;
   EXPECT_TRUE(approx(out->x, mcb_odom_at_apply + 0.1));
 }
@@ -78,9 +72,8 @@ TEST(Relocalizer, SmallOrUncertainOffsetsAreNotSent)
 {
   Relocalizer rel;
   drive(rel, 0.0, 0.5);
-  EXPECT_FALSE(rel.decide(0.4, 0.04, 0.0, 1e-6, 0.5));  // under 0.05 m
-  EXPECT_FALSE(rel.decide(0.4, 0.60, 0.0, 0.16 * 0.16, 0.5));  // std over max_std_m
-  // 0.055 m clears the threshold but not 3 sigma of 0.019 m.
+  EXPECT_FALSE(rel.decide(0.4, 0.04, 0.0, 1e-6, 0.5));
+  EXPECT_FALSE(rel.decide(0.4, 0.60, 0.0, 0.16 * 0.16, 0.5));
   EXPECT_FALSE(rel.decide(0.4, 0.055, 0.0, 0.019 * 0.019, 0.5));
 }
 
@@ -90,7 +83,7 @@ TEST(Relocalizer, SpeedAddsExtrapolationUncertainty)
   p.latency_std_s = 0.003;
   p.max_std_m = 0.02;
   Relocalizer rel(p);
-  drive(rel, 8.0, 0.5);  // 8 m/s x 3 ms = 0.024 m std, over max_std_m
+  drive(rel, 8.0, 0.5);
   EXPECT_FALSE(rel.decide(0.4, 8.0 * 0.4 + 0.2, 0.0, 1e-6, 0.5));
 }
 
@@ -137,7 +130,7 @@ TEST(Relocalizer, ReturnToRawCoordinatesIsANewNavigationCorrection)
   ASSERT_TRUE(reset);
   EXPECT_DOUBLE_EQ(reset->x, 0.0);
   rel.add_odom(2.0, 0.0, 0.0, 0.0, 0.0);
-  EXPECT_TRUE(rel.decide(2.0, 0.0, 0.0, 1e-6, 2.0));  // absolute retry, not a new offset
+  EXPECT_TRUE(rel.decide(2.0, 0.0, 0.0, 1e-6, 2.0));
 }
 
 TEST(Relocalizer, ClockResetAndRawDiscontinuityForgetTheSentOffset)
@@ -180,10 +173,9 @@ TEST(Relocalizer, BothTeamStartsRecoverAfterFirstFrameIsLost)
 
 namespace
 {
-// The EKF's xy variance this long after a scan fix: rf2o's 0.0004 m^2 plus ekf.yaml's
-// process noise. ekf_node measured 0.035 to 0.117 m std with an 11.2 Hz scan.
+// m^2: rf2o's variance plus ekf.yaml's process noise since the last scan fix.
 double ekf_variance(double since_scan_s) {return 0.0004 + 0.08 * since_scan_s;}
-}  // namespace
+}
 
 TEST(Relocalizer, SteadyEkfGetsTheFieldStartAndItsRetriesToAParkedMcb)
 {
@@ -194,7 +186,6 @@ TEST(Relocalizer, SteadyEkfGetsTheFieldStartAndItsRetriesToAParkedMcb)
     for (int i = 0; i < 150; ++i) {
       const double t = 1.0 + i * kFilter;
       rel.add_odom(t, 0.0, 0.0, 0.0, 0.0);
-      // Each fix is applied on the next filter cycle, so up to one cycle late.
       const double since_scan = std::fmod(t + phase * kScan / 20.0, kScan) + kFilter;
       const auto out = rel.decide(t, -5.25, -3.0, ekf_variance(since_scan), t);
       if (out) {
@@ -204,7 +195,7 @@ TEST(Relocalizer, SteadyEkfGetsTheFieldStartAndItsRetriesToAParkedMcb)
         EXPECT_LT(t, 3.0);
       }
     }
-    EXPECT_EQ(sent, 4u) << "phase " << phase;  // no PING 7, so the first send and all retries
+    EXPECT_EQ(sent, 4u) << "phase " << phase;
   }
 }
 
@@ -213,7 +204,7 @@ TEST(Relocalizer, EkfWithoutScanFixesIsRejected)
   Relocalizer rel;
   rel.add_odom(1.0, 0.0, 0.0, 0.0, 0.0);
   EXPECT_FALSE(rel.decide(1.0, -5.25, -3.0, ekf_variance(0.30), 1.0));
-  EXPECT_TRUE(rel.decide(1.0, -5.25, -3.0, ekf_variance(0.21), 1.0));  // one missed scan
+  EXPECT_TRUE(rel.decide(1.0, -5.25, -3.0, ekf_variance(0.21), 1.0));
 }
 
 TEST(Relocalizer, RetryStillRequiresConfidentFreshLocalization)
@@ -233,9 +224,9 @@ TEST(Relocalizer, LocalizationStampOutsideOdomHistory)
   p.history_s = 1.0;
   Relocalizer rel(p);
   drive(rel, 0.0, 2.0);
-  EXPECT_FALSE(rel.decide(0.5, 0.1, 0.0, 1e-6, 2.0));  // too old, dropped
-  EXPECT_FALSE(rel.decide(2.3, 0.1, 0.0, 1e-6, 2.3));  // too far ahead
-  EXPECT_TRUE(rel.decide(2.05, 0.1, 0.0, 1e-6, 2.05));  // just ahead
+  EXPECT_FALSE(rel.decide(0.5, 0.1, 0.0, 1e-6, 2.0));
+  EXPECT_FALSE(rel.decide(2.3, 0.1, 0.0, 1e-6, 2.3));
+  EXPECT_TRUE(rel.decide(2.05, 0.1, 0.0, 1e-6, 2.05));
 }
 
 TEST(Relocalizer, InterpolatesBetweenOdomSamples)
@@ -247,7 +238,7 @@ TEST(Relocalizer, InterpolatesBetweenOdomSamples)
   ASSERT_TRUE(at);
   EXPECT_TRUE(approx(at->first, 0.025));
   EXPECT_TRUE(approx(at->second, 0.05));
-  rel.add_odom(0.05, 0.0, 0.0, 0.0, 0.0);  // stamps went back: a sim restart
+  rel.add_odom(0.05, 0.0, 0.0, 0.0, 0.0);
   at = rel.odom_at(0.05);
   ASSERT_TRUE(at);
   EXPECT_EQ(at->first, 0.0);
@@ -264,7 +255,6 @@ TEST(Relocalizer, SendStartStampDoesNotAddTheInboundUartLegAgain)
   Relocalizer rel(p);
   rel.add_odom(0.4, 1.2, -1.6, 3.0, -4.0);
   rel.add_odom(0.5, 1.5, -2.0, 3.0, -4.0);
-  // A 30 ms-old send-start sample already covers the inbound UART leg.
   const auto out = rel.decide(0.4, 1.5, -1.8, 1e-6, 0.53);
   ASSERT_TRUE(out);
   EXPECT_NEAR(out->apply_t, 0.557, 1e-12);
@@ -409,17 +399,15 @@ Relocalizer::Params recovery_params()
   return p;
 }
 
-// Drives the relay as the robot would: raw /odom at 100 Hz, map pose at 25 Hz.
 struct Drive
 {
   Relocalizer rel;
   double t = 1.0, raw_x = 0.0, raw_y = 0.0;
-  double map_x = -5.25, map_y = -3.0;  // truth, the red start
+  double map_x = -5.25, map_y = -3.0;
 
   explicit Drive(Relocalizer::Params p = recovery_params())
   : rel(p) {rel.set_start(-5.25, -3.0);}
 
-  // Sends in this many seconds; the map pose reads truth plus (off_x, off_y).
   unsigned run(double seconds, double vx = 0.0, double off_x = 0.0, double off_y = 0.0)
   {
     unsigned sent = 0;
@@ -436,7 +424,6 @@ struct Drive
     return sent;
   }
 
-  // The MCB is silent for `down_s` while the robot coasts, then counts from zero.
   void reboot(double down_s = 4.0, double coast_x = 0.0)
   {
     t += down_s;
@@ -447,7 +434,7 @@ struct Drive
   std::optional<tp::RelocalizeCommand> last;
   double sent_x = 0.0, sent_y = 0.0;
 };
-}  // namespace
+}
 
 TEST(McbReboot, AwayFromTheStartGetsItsPositionBack)
 {
@@ -475,14 +462,14 @@ TEST(McbReboot, OffLeavesOnlyTheTeamStartGate)
 {
   Drive robot(absolute_params());
   ASSERT_GT(robot.run(3.7, 1.0), 0u);
-  robot.raw_x += 3.0;  // pods catching up: the last held offset does not count either
+  robot.raw_x += 3.0;
   robot.map_x += 3.0;
   robot.rel.set_start(0.0, 0.0);
   EXPECT_EQ(robot.run(5.0), 0u);
   robot.rel.set_start(-5.25, -3.0);
   robot.reboot();
   EXPECT_EQ(robot.run(5.0), 0u);
-  robot.map_x = -5.25;  // back at the start
+  robot.map_x = -5.25;
   EXPECT_GT(robot.run(1.0), 0u);
   EXPECT_NEAR(robot.sent_x, robot.map_x, 1e-6);
 }
@@ -494,7 +481,7 @@ TEST(McbReboot, WrongFixAfterTheRebootIsRejected)
   ASSERT_GT(robot.run(1.0), 0u);
   robot.reboot();
   EXPECT_EQ(robot.run(10.0, 0.0, 2.5, 0.0), 0u);
-  EXPECT_GT(robot.run(1.0), 0u);  // recovers once the map pose does
+  EXPECT_GT(robot.run(1.0), 0u);
 }
 
 TEST(McbReboot, FixHalfAMetreOffIsRejectedUntilItImproves)
@@ -529,11 +516,11 @@ TEST(McbReboot, CoastingWidensTheGateOnlyByTheLastSpeed)
   parked.reboot(4.0, 1.5);
   EXPECT_EQ(parked.run(5.0), 0u);
   ASSERT_GT(moving.run(2.0, 2.0), 0u);
-  moving.reboot(4.0, 1.5);  // 2 m/s x 0.5 s on top of 1.0 m
+  moving.reboot(4.0, 1.5);
   EXPECT_GT(moving.run(5.0), 0u);
   ASSERT_GT(unwidened.run(2.0, 2.0), 0u);
   unwidened.reboot(4.0, 1.5);
-  EXPECT_EQ(unwidened.run(5.0), 0u);  // the default
+  EXPECT_EQ(unwidened.run(5.0), 0u);
 }
 
 TEST(McbReboot, SurvivesRepeatedRebootsAndThePicoKeepingItsCount)
@@ -541,14 +528,12 @@ TEST(McbReboot, SurvivesRepeatedRebootsAndThePicoKeepingItsCount)
   Drive robot;
   ASSERT_GT(robot.run(3.7, 1.0), 0u);
   ASSERT_GT(robot.run(1.0), 0u);
-  // Only the MCB restarted: raw reads zero until the first I2C read, then the old count.
   robot.reboot();
   EXPECT_EQ(robot.run(0.05), 0u);
   robot.raw_x = 3.7;
   EXPECT_GT(robot.run(2.0), 0u);
   EXPECT_GT(robot.run(3.0, 1.0), 0u);
   robot.reboot();
-  // Rebooted again after driving on without an acceptable fix.
   EXPECT_EQ(robot.run(2.0, 1.0, 5.0, 0.0), 0u);
   robot.reboot();
   EXPECT_GT(robot.run(2.0), 0u);
@@ -560,8 +545,7 @@ TEST(McbReboot, PodsCatchingUpKeepTheOldOrigin)
   Drive robot;
   ASSERT_GT(robot.run(3.7, 1.0), 0u);
   robot.reboot();
-  ASSERT_GT(robot.run(2.0), 0u);  // the origin is no longer the team start
-  // Frozen pods resume with everything they missed.
+  ASSERT_GT(robot.run(2.0), 0u);
   robot.t += 1.0;
   robot.raw_x += 3.0;
   robot.map_x += 3.0;
@@ -582,7 +566,7 @@ TEST(McbReboot, ClockResetForgetsTheLastPosition)
 {
   Drive robot;
   ASSERT_GT(robot.run(3.7, 1.0), 0u);
-  robot.t = 0.0;  // a simulation restart, not a reboot
+  robot.t = 0.0;
   robot.raw_x = 0.0;
   EXPECT_EQ(robot.run(5.0), 0u);
 }

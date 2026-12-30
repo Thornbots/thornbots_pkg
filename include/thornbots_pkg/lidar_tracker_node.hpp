@@ -21,9 +21,8 @@
 
 namespace thornbots_pkg
 {
-// The lidar_tracker node; design in README.md#lidar_tracker.
 std::shared_ptr<rclcpp::Node> make_lidar_tracker(
   const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
-}  // namespace thornbots_pkg
+}
 
-#endif  // THORNBOTS_PKG__LIDAR_TRACKER_NODE_HPP_
+#endif

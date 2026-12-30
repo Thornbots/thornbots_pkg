@@ -68,7 +68,7 @@ protected:
     return ready();
   }
 };
-}  // namespace
+}
 
 TEST_F(ManagerNodeTest, ForwardPreservesBothStampsCovarianceAndFirstUpdate)
 {
@@ -140,7 +140,6 @@ TEST_F(ManagerNodeTest, SkipTopicAcknowledgesEachSuppressedInputAtItsCaptureStam
   m->selected_track = false; manager->consume(m);
   ASSERT_EQ(manager->sent.size(), 2u); EXPECT_TRUE(manager->sent.back().clear);
   manager->tick();
-  // A retired input and a fixture without provenance still each get one skip.
   manager->consume(m);
   auto h = m->header; h.stamp = m->input_stamp; expected.push_back(h);
   m->input_stamp = builtin_interfaces::msg::Time{};
@@ -172,7 +171,6 @@ TEST_F(ManagerNodeTest, FrameAckCoversEveryInputIncludingEmptyFrameHeldModelRefr
   measured->detection_stamp.nanosec = 140000000; measured->input_stamp = measured->detection_stamp;
   measured->confidence = 0.95F; measured->variance[0] = 12.0F;
   consume(measured); ASSERT_EQ(manager->sent.size(), 1u);
-  // Empty input carries the last model unchanged, with only its driving frame advanced.
   manager->time_ns = 1305000000;
   auto empty = std::make_shared<Message>(*measured); empty->input_stamp.nanosec = 300000000;
   consume(empty); ASSERT_EQ(manager->sent.size(), 2u);
@@ -224,7 +222,6 @@ TEST_F(ManagerNodeTest, HeldRefreshFrameAckWaitsForConsumerDespiteOldModelStamp)
 
 TEST_F(ManagerNodeTest, RefreshForwardsNewEvidenceAtItsCarriedTrueTime)
 {
-  // Before the 1.310 s tick that clears the first model (see the timer-clear test).
   Probe node; node.consume(model()); auto next = model();
   node.time_ns = 1308000000;
   next->header.stamp.nanosec = 300000000;
@@ -267,7 +264,7 @@ TEST_F(ManagerNodeTest, TimerClearIsFreshZeroModelWithReleasedIdentity)
 
 TEST_F(ManagerNodeTest, DecisionsFollowTheTickGridNotCallbackTiming)
 {
-  // A: the timer keeps up. B: its callback runs late, after a later input arrived.
+  // A's timer keeps up; B's callback runs late, after a later input.
   Probe a, b; a.consume(model()); b.consume(model());
   for (int64_t t = 1105000000; t <= 1600000000; t += 5000000) {a.time_ns = t; a.tick();}
   auto next = model();
@@ -280,7 +277,6 @@ TEST_F(ManagerNodeTest, DecisionsFollowTheTickGridNotCallbackTiming)
     EXPECT_EQ(b.sent[i].clear, a.sent[i].clear);
     EXPECT_EQ(b.sent[i].header.stamp, a.sent[i].header.stamp);
   }
-  // The clear is decided at the first 5 ms tick past the threshold, not at the late callback.
   EXPECT_TRUE(a.sent[1].clear);
   EXPECT_EQ(a.sent[1].header.stamp.nanosec % 5000000u, 0u);
   EXPECT_LT(a.sent[1].header.stamp.nanosec, 600000000u);
@@ -288,8 +284,7 @@ TEST_F(ManagerNodeTest, DecisionsFollowTheTickGridNotCallbackTiming)
 
 TEST_F(ManagerNodeTest, RefreshDueAtAnInputForwardsThePreviousModelWhicheverRunsFirst)
 {
-  // The 1.305 s refresh tick and the input stamped 1.305 s are both ready. A's timer runs
-  // first; B's input arrives while its clock still reads 1.300 s.
+  // A's timer runs first; B's input arrives while its clock still reads 1.300 s.
   auto at = [this](uint32_t state_ns, uint32_t detection_ns) {
       auto m = model(); m->header.stamp.nanosec = state_ns;
       m->detection_stamp.nanosec = detection_ns; m->input_stamp = m->detection_stamp;
@@ -402,8 +397,6 @@ TEST_F(ManagerNodeTest, TickAckIsDisabledByDefault)
 
 TEST_F(ManagerNodeTest, TickAckStampsEachGridTickOnceItsSendsAreConsumed)
 {
-  // A lockstep bench waits on this ack before moving /clock on, so a timer refresh or
-  // clear reaches the consumer at the same sim time on every run.
   rclcpp::NodeOptions options;
   options.append_parameter_override("consumer_ack_topic", "/test/tick_consumer_ack");
   options.append_parameter_override("tick_ack_topic", "/test/tick_ack");
@@ -418,14 +411,13 @@ TEST_F(ManagerNodeTest, TickAckStampsEachGridTickOnceItsSendsAreConsumed)
   ASSERT_TRUE(spin_until(executor, [&] {
       return consumed->get_subscription_count() > 0 && sub->get_publisher_count() > 0;
     }));
-  // The 1.100 s tick runs before the input and has nothing to wait for; the Assign does.
   manager->consume(model());
   ASSERT_EQ(manager->sent.size(), 1u);
   ASSERT_TRUE(spin_until(executor, [&] {return ticks.size() == 1;}));
   EXPECT_EQ(ticks[0], 1100000000);
   manager->time_ns = 1110000000; manager->tick();
   for (int i = 0; i < 20; ++i) {executor.spin_some();}
-  EXPECT_EQ(ticks.size(), 1u);  // 1.105 and 1.110 wait for the Assign's consumption
+  EXPECT_EQ(ticks.size(), 1u);
   consumed->publish(Header{});
   ASSERT_TRUE(spin_until(executor, [&] {return ticks.size() == 3;}));
   EXPECT_EQ(ticks[1], 1105000000);

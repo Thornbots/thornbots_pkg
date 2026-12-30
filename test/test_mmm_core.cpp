@@ -155,7 +155,6 @@ TEST_F(ProtocolTest, HeartbeatIsIndependentAndHasNoEchoLeg)
 TEST(MmmProtocol, EverySingleFrameDropTerminatesWithFakePeer)
 {
   for (int number : {1, 2, 3, 4, 6}) {
-    // Three exchange legs; a lost echo can expose a fourth frame on retry.
     for (int drop : {-1, 0, 1, 2, 3}) {
       SCOPED_TRACE(::testing::Message() << "number=" << number << " drop=" << drop);
       std::deque<std::pair<char, int>> frames;
@@ -313,7 +312,6 @@ TEST(MmmStartGate, EntryIncludesRadialAndYawBoundaries)
 
 TEST(MmmSpawnCheck, BootStaysOnMarkWhileSaveAllowsHalfMetre)
 {
-  // Raw odometry boots at (0, 0) for either team; a field start is not raw.
   EXPECT_TRUE(mmm::near_raw_start(0, 0.3, mmm::SpawnCheck::Boot));
   EXPECT_FALSE(mmm::near_raw_start(0, 0.30001, mmm::SpawnCheck::Boot));
   EXPECT_FALSE(mmm::near_raw_start(0, 0.5, mmm::SpawnCheck::Boot));
@@ -394,9 +392,9 @@ TEST(MmmWorkflow, FreshStartResetsReadyFailurePendingAndCooldown)
     workflow.setup_result(true, first_success);
     workflow.tick(true, 5.2);
     EXPECT_EQ(protocol.pending(), first);
-    protocol.receive(1, 5.3);  // Final leg cannot start more work.
+    protocol.receive(1, 5.3);
     EXPECT_EQ(protocol.pending(), first);
-    protocol.receive(1, 10.4);  // A new start cancels the previous pending even.
+    protocol.receive(1, 10.4);
     EXPECT_FALSE(protocol.pending());
     workflow.setup_result(true, true);
     workflow.tick(true, 10.5);
@@ -466,7 +464,6 @@ TEST_F(ProtocolTest, WorkflowFailedReadyMustCompleteFourBeforeRetryingTwo)
   workflow.save_result(true, false);
   workflow.tick(true, 5);
   EXPECT_EQ(protocol.pending(), 4);
-  // Stale Ready echoes cannot bypass the forced Mapping exchange.
   protocol.receive(2, 5.1);
   workflow.tick(true, 10);
   EXPECT_EQ(protocol.pending(), 4);
@@ -537,18 +534,17 @@ TEST_F(ProtocolTest, IncompleteSaveFromReadyForcesFourBeforeReadyAgain)
   workflow.setup_result(true, true);
   workflow.tick(true, 0);
   protocol.receive(2, 0.1);
-  workflow.tick(false, 1.0);  // drive away
+  workflow.tick(false, 1.0);
   protocol.receive(4, 1.1);
-  workflow.tick(true, 5.2);  // and return
+  workflow.tick(true, 5.2);
   protocol.receive(2, 5.3);
-  workflow.tick(false, 5.5);  // the gate drops while 4 is in its reuse cooldown
+  workflow.tick(false, 5.5);
   ASSERT_FALSE(protocol.pending());
-  // The MCB pressed save from Ready and is now in Done.
   const auto decision = mmm::decide_save(true, false, false, protocol.completed_even());
   ASSERT_EQ(decision, mmm::SaveDecision::Incomplete);
   workflow.save_requested(decision);
   workflow.save_result(false, true);
-  workflow.tick(true, 8.5);  // parked again when the save ends
+  workflow.tick(true, 8.5);
   ASSERT_EQ(protocol.pending(), 4);
   protocol.receive(4, 8.6);
   workflow.tick(true, 10.4);
@@ -562,11 +558,11 @@ TEST_F(ProtocolTest, IncompleteSaveWithAnUnacknowledgedReadyForcesFour)
     workflow.start_session();
     workflow.setup_result(true, true);
     const double start = timed_out ? 100 : 0;
-    workflow.tick(true, start);  // the MCB gets this 2; its echo is lost
+    workflow.tick(true, start);
     ASSERT_EQ(protocol.pending(), 2);
     if (timed_out) {timeout(start); workflow.tick(true, start + 5.1);}
     workflow.save_requested(mmm::SaveDecision::Incomplete);
-    protocol.receive(2, start + 5.2);  // a late echo of a still pending 2
+    protocol.receive(2, start + 5.2);
     workflow.tick(true, start + 10.5);
     EXPECT_EQ(protocol.pending(), 4) << "timed_out=" << timed_out;
   }
@@ -584,7 +580,7 @@ TEST_F(ProtocolTest, IncompleteSaveUsesAFourAlreadyInFlight)
   protocol.receive(4, 1.1);
   workflow.tick(true, 5.2);
   EXPECT_EQ(protocol.pending(), 2);
-  EXPECT_EQ(count("send", 4), 2);  // the request and its final leg
+  EXPECT_EQ(count("send", 4), 2);
 }
 
 TEST_F(ProtocolTest, IncompleteSaveFromMappingSendsNothing)
@@ -611,4 +607,4 @@ TEST_F(ProtocolTest, IncompleteFailureAndSuccessfulReadyDoNotForceRecovery)
   workflow.tick(true, 2);
   EXPECT_FALSE(protocol.pending());
 }
-}  // namespace
+}

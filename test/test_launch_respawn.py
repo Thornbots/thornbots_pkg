@@ -7,8 +7,6 @@
 # is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
 # either express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
-"""Run auto.launch.py under ros2 launch with stand-in executables and kill them."""
-
 import os
 from pathlib import Path
 import signal
@@ -29,11 +27,10 @@ RESPAWNED = {
     'thornbots_nav/waypoint_nav',
 }
 LEFT_DEAD = {'thornbots_pkg/mmm'}
-NAV2 = {'thornbots_nav/nav2_planner_host'}  # respawned too, with nav_planner:=nav2 only
+NAV2 = {'thornbots_nav/nav2_planner_host'}
 
 
 class Stack:
-
     def __init__(self, root, *arguments):
         self.starts_dir = root / 'starts'
         self.starts_dir.mkdir()
@@ -50,7 +47,6 @@ class Stack:
                 stdout=output, stderr=subprocess.STDOUT, env=environment, start_new_session=True)
 
     def installs(self, root):
-        """Install stand-ins that record each start and then wait."""
         (root / 'bin').mkdir()
         (root / 'bin/xacro').write_text('#!/bin/sh\necho "<robot/>"\n')
         (root / 'bin/xacro').chmod(0o755)
@@ -75,7 +71,6 @@ class Stack:
             'def generate_launch_description():\n    return LaunchDescription([])\n')
 
     def starts(self, name):
-        """Return the PIDs of every start of one executable, oldest first."""
         path = self.starts_dir / name.split('/')[1]
         return [int(pid) for pid in path.read_text().split()] if path.exists() else []
 
@@ -119,13 +114,12 @@ def test_killed_nodes_restart_without_ending_the_launch(start):
     assert stack.process.poll() is None
     assert {name: len(stack.starts(name)) for name in LEFT_DEAD} == dict.fromkeys(LEFT_DEAD, 1)
 
-    # A stop during the respawn delay ends the launch and starts nothing.
     os.kill(stack.starts('thornbots_pkg/mcb_relay')[1], signal.SIGKILL)
     time.sleep(0.5)
     stack.process.send_signal(signal.SIGINT)
     stack.process.wait(timeout=15)
     assert {len(stack.starts(name)) for name in RESPAWNED} == {2}
-    assert 'SIGTERM' not in stack.log.read_text()  # every node ended on the first signal
+    assert 'SIGTERM' not in stack.log.read_text()
 
 
 def test_a_killed_nav2_planner_restarts(start):
@@ -147,7 +141,7 @@ def test_the_square_route_is_left_dead(start):
     os.kill(stack.starts('thornbots_nav/waypoint_nav')[0], signal.SIGKILL)
     time.sleep(3)
     assert stack.process.poll() is None
-    assert not stack.starts('thornbots_pkg/lidar_tracker')  # off by default
+    assert not stack.starts('thornbots_pkg/lidar_tracker')
     assert len(stack.starts('thornbots_nav/waypoint_nav')) == 1
 
 
@@ -159,7 +153,6 @@ def test_restarts_are_capped_except_for_the_lidar_driver(monkeypatch):
     limits = {}
 
     class RecordingNode(launch_ros.actions.Node):
-
         def __init__(self, **kwargs):
             if 'respawn' in kwargs:
                 name = f"{kwargs['package']}/{kwargs['executable']}"

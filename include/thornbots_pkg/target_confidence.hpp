@@ -32,15 +32,13 @@ inline double decay_confidence(double q, double dt, double tau)
   return std::clamp(q, 0.0, 1.0) * std::exp(-std::max(0.0, dt) / tau);
 }
 
-// Decayed peak over accepted selected-robot panels; never accumulate frames.
 class TargetConfidence
 {
 public:
   void reset() {anchor_.reset();}
-  // Anchor at max(decayed previous anchor, q); an older capture restarts the anchor.
   void accept(double q, double capture_s, double tau)
   {
-    decay_confidence(0.0, 0.0, tau);  // Validates tau.
+    decay_confidence(0.0, 0.0, tau);  // validates tau
     if (!std::isfinite(q) || !std::isfinite(capture_s)) {return;}
     const double clamped = std::clamp(q, 0.0, 1.0);
     if (!anchor_ || capture_s < anchor_->second) {
@@ -58,5 +56,5 @@ public:
 private:
   std::optional<std::pair<double, double>> anchor_;
 };
-}  // namespace thornbots_pkg
-#endif  // THORNBOTS_PKG__TARGET_CONFIDENCE_HPP_
+}
+#endif

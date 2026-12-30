@@ -32,7 +32,6 @@ public:
 
 protected:
   void pose_callback(const dji_serial_bridge::msg::RobotPose & msg);
-  // Capture production outputs in unit tests without spinning a ROS graph.
   virtual void publish_outputs(
     const nav_msgs::msg::Odometry & odom, const sensor_msgs::msg::JointState & joints);
 
@@ -41,9 +40,9 @@ private:
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr joint_pub_;
   std::array<double, 36> pose_covariance_, twist_covariance_;
-  double dead_odom_var_{0.0};  // x, y, vx, vy variance while ODOM_I2C_DEAD; 0: unchanged
+  double dead_odom_var_{0.0};  // x, y, vx, vy while the pods are dead; 0 keeps the normal variance
 };
 
-}  // namespace thornbots_pkg
+}
 
-#endif  // THORNBOTS_PKG__POSE_TRANSLATOR_NODE_HPP_
+#endif

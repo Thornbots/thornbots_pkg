@@ -80,7 +80,7 @@ protected:
   std::shared_ptr<Probe> node;
 };
 
-}  // namespace
+}
 
 TEST_F(PoseTranslatorTest, PreservesOldCaptureTimeWithANewerClock)
 {
@@ -168,7 +168,7 @@ TEST_F(PoseTranslatorTest, DeadOdometryIsInflatedOnlyWhileTheStatusSaysSo)
       EXPECT_DOUBLE_EQ(probe.odom->pose.covariance[i], expected) << int{status} << " " << i;
       EXPECT_DOUBLE_EQ(probe.odom->twist.covariance[i], expected) << int{status} << " " << i;
     }
-    EXPECT_DOUBLE_EQ(probe.odom->twist.twist.linear.x, 2.0);  // values pass through
+    EXPECT_DOUBLE_EQ(probe.odom->twist.twist.linear.x, 2.0);
     EXPECT_EQ(probe.joints->position.size(), 3u);
   }
 }

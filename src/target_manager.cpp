@@ -39,8 +39,7 @@ TargetManagerNode::TargetManagerNode(const rclcpp::NodeOptions & options)
   const auto ack = declare_parameter("state_ack_topic", std::string(""));
   const auto consumer_ack = declare_parameter("consumer_ack_topic", std::string(""));
   const auto none = declare_parameter("target_state_none_topic", std::string(""));
-  // Lockstep simulation only: one Header per decision tick, stamped with its grid time,
-  // after that tick's sends are consumed.
+  // Lockstep simulation only.
   const auto tick_ack = declare_parameter("tick_ack_topic", std::string(""));
   pub_ = create_publisher<Message>(output, 10);
   send_ = [this](const Message & m) {pub_->publish(m);};
@@ -138,12 +137,10 @@ void TargetManagerNode::consume(Message::ConstSharedPtr msg)
   const bool skipped = event == TargetEvent::None && static_cast<bool>(none_);
   if (!ack_ && !skipped) {return;}
   auto h = msg->header;
-  // Fixture acknowledgments identify the driving input, including empty frames.
   h.stamp = (msg->input_stamp.sec != 0 || msg->input_stamp.nanosec != 0) ?
     msg->input_stamp : msg->detection_stamp;
   if (skipped) {none_(h);}
   if (ack_) {
-    // One ack per input, after its sends; an ordered consumer may defer release.
     if (consumer_ack_sub_) {
       pending_acks_.push_back({emitted_, h, false});
       flush_acks();
@@ -173,8 +170,7 @@ void TargetManagerNode::run_ticks(const rclcpp::Time & until)
 {
   const int64_t t = until.nanoseconds();
   const int64_t floor = t / tick_period_ns_ * tick_period_ns_;
-  // Start on the grid; after the clock goes back, or a stall or jump of over a second,
-  // resume at its end.
+  // Restart the grid after the clock goes back or stalls for over a second.
   if (!next_tick_ns_ || t < *next_tick_ns_ - 2 * tick_period_ns_ ||
     t - *next_tick_ns_ > 1000000000)
   {
@@ -209,7 +205,6 @@ void TargetManagerNode::emit(TargetEvent event, const rclcpp::Time & at)
     out.clear = true;
     out.selected_track = false;
   } else {
-    // Forward the model and covariance together at their original true time.
     out = *candidate_;
     out.valid = true;
     out.clear = false;
@@ -219,4 +214,4 @@ void TargetManagerNode::emit(TargetEvent event, const rclcpp::Time & at)
   if (consumer_ack_sub_) {++emitted_;}
   if (observe_) {observe_(event, out);}
 }
-}  // namespace thornbots_pkg
+}

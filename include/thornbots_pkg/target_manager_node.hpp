@@ -47,9 +47,8 @@ protected:
 
 private:
   void emit(TargetEvent event, const rclcpp::Time & at);
-  // Evaluates every decision tick on the period grid up to `until`, at its grid time.
   void run_ticks(const rclcpp::Time & until);
-  void finish_tick(const rclcpp::Time & at);  // advance the grid; ack it in lockstep
+  void finish_tick(const rclcpp::Time & at);
   void flush_acks();
   std::unique_ptr<TargetManager> manager_;
   std::string odom_frame_;
@@ -62,16 +61,16 @@ private:
   {
     uint64_t after_emitted;
     std_msgs::msg::Header header;
-    bool tick;  // tick_ack_topic, else the input's state ack
+    bool tick;
   };
   std::deque<PendingAck> pending_acks_;
   uint64_t emitted_ = 0, consumed_ = 0;
   int64_t tick_period_ns_ = 5000000;
-  std::optional<int64_t> next_tick_ns_;  // next grid time not yet evaluated
+  std::optional<int64_t> next_tick_ns_;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::Subscription<rosgraph_msgs::msg::Clock>::SharedPtr epoch_clock_sub_;
   rclcpp::Publisher<std_msgs::msg::Header>::SharedPtr epoch_ready_pub_;
   bool epoch_failed_ = false;
 };
-}  // namespace thornbots_pkg
-#endif  // THORNBOTS_PKG__TARGET_MANAGER_NODE_HPP_
+}
+#endif

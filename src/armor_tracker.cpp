@@ -31,14 +31,12 @@ Vector3d offset(double yaw, double r, double dz)
   return Vector3d(r * std::cos(yaw), r * std::sin(yaw), dz);
 }
 
-// Zero row and column idx..idx+n of P.
 void zero_rows_cols(Cov & P, int idx, int n)
 {
   P.middleRows(idx, n).setZero();
   P.middleCols(idx, n).setZero();
 }
 
-// Index of the first minimum, as Python's min() and np.argmin pick.
 template<typename Key>
 size_t first_min(const std::vector<size_t> & idx, Key key)
 {
@@ -51,7 +49,7 @@ size_t first_min(const std::vector<size_t> & idx, Key key)
   return best;
 }
 
-}  // namespace
+}
 
 Matrix3d ray_covariance(
   const Vector3d & panel_pos, const Vector3d & camera_pos, double depth_std, double lateral_std)
@@ -169,7 +167,6 @@ std::pair<Cov, Cov> ArmorEKF::transition(double dt) const
   Q(R, R) = Q(OTHER_R, OTHER_R) = dt * p.q_radius * p.q_radius;
   Q(DZ, DZ) = dt * p.q_dz * p.q_dz;
   if (p.q_jerk > 0.0) {
-    // Singer: acc' = -acc / tau + jerk noise; exact F, white-jerk Q.
     const double alpha = 1.0 / p.accel_tau_s;
     const double decay = std::exp(-alpha * dt);
     F.block<3, 3>(POS, ACC) = (alpha * dt - 1.0 + decay) / (alpha * alpha) * I3;
@@ -257,8 +254,7 @@ StepResult ArmorEKF::step(
   }
   n_outliers = 0;
   update(panel_pos, pos_var);
-  // A lone panel's facing prior beats a normal looser than it (near head-on
-  // PnP yaw is weak: roi_depth_node reports up to pi there).
+  // Near head-on PnP yaw is weak: then a lone panel's facing prior beats its normal.
   if (normal && !(facing_std > 0.0 && normal->std >= facing_std)) {
     const bool ok = update_yaw(*normal);
     last_normal = ok ? NormalResult::Accepted : NormalResult::Rejected;
@@ -287,7 +283,7 @@ bool ArmorEKF::update_yaw(const YawMeasurement & m)
   const double y = yaw_innovation(m);
   const double S = P(YAW, YAW) + m.std * m.std;
   if (last_yaw_nis > m.gate_nis) {
-    return false;  // e.g. IPPE's mirrored solution: twice the view angle off
+    return false;  // e.g. IPPE's mirrored solution
   }
   const State K = P.col(YAW) / S;
   state += K * y;
@@ -301,7 +297,6 @@ bool ArmorEKF::update_yaw(const YawMeasurement & m)
 
 void ArmorEKF::update_facing(const Vector3d & camera_pos, double std)
 {
-  // A panel seen alone faces the camera: pseudo-measure its yaw as the bearing.
   const double yaw = state[YAW];
   const Vector3d panel = state.segment<3>(POS) + offset(yaw, state[R], 0.0);
   const double bearing = std::atan2(camera_pos.y() - panel.y(), camera_pos.x() - panel.x());
@@ -319,7 +314,6 @@ void ArmorEKF::update_facing(const Vector3d & camera_pos, double std)
 namespace
 {
 
-// h(state) and its Jacobian.
 std::pair<Vector3d, Eigen::Matrix<double, 3, N_STATE>> h_and_jacobian(const State & state)
 {
   const double yaw = state[YAW], r = state[R];
@@ -335,7 +329,7 @@ std::pair<Vector3d, Eigen::Matrix<double, 3, N_STATE>> h_and_jacobian(const Stat
   return {h, H};
 }
 
-}  // namespace
+}
 
 std::pair<double, double> ArmorEKF::innovation(
   const Vector3d & panel_pos, const Matrix3d & pos_var) const
@@ -413,8 +407,6 @@ StepResult ArmorTracker::step(
     }
   }
   if (best().p.still) {
-    // A parked target that moves: CUSUM of the per-sample log-likelihood
-    // ratio against the best moving filter hands over within a few samples.
     const size_t rival = first_min(moving, [&](size_t i) {return nlls[i];});
     still_cusum_ = std::max(0.0, still_cusum_ + nlls[lead] - nlls[rival]);
     if (still_cusum_ > p.still_exit_llr) {
@@ -423,9 +415,6 @@ StepResult ArmorTracker::step(
       still_cusum_ = 0.0;
     }
   }
-  // The lead changes only after a challenger beats it by switch_margin for
-  // switch_after_s: a noise burst briefly favours a collapsed-radius
-  // wrong-sign hypothesis, which is least sensitive to it.
   const size_t best_i = first_min(all, [&](size_t i) {return scores[i];});
   const double lead_score = scores[lead];
   const double margin = filters[best_i].p.still ? p.still_margin : p.switch_margin;
@@ -468,4 +457,4 @@ StepResult ArmorTracker::step(
   return statuses[lead];
 }
 
-}  // namespace thornbots_pkg
+}

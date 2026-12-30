@@ -11,8 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""The real manager, relay and bridge preserve stamps and send explicit clear on a PTY."""
-
 import os
 from pathlib import Path
 import pty
@@ -111,10 +109,8 @@ def test_manager_relay_bridge_clear():
                 status.selected_track = False
                 return status
 
-            # Graph counts do not prove each hop's reader matched its writer, and the
-            # manager's reliable send is not replayed. Cycle a throwaway model through
-            # manager, relay and bridge until it lands, then retire and discard it; the
-            # checked cycle then cannot lose its model to discovery lag.
+            # Graph counts do not prove each hop matched, and a lost send is not replayed: cycle a
+            # throwaway model until one lands.
             def delivered():
                 return (any(m.valid for m in relayed) and
                         any(f[79] == 0x03 for f in state_frames()))
@@ -124,7 +120,7 @@ def test_manager_relay_bridge_clear():
                 if poll(delivered, 0.3):
                     break
             wait(delivered)
-            source.publish(retire())  # a no-op if decay already released the model
+            source.publish(retire())
             wait(lambda: relayed[-1].clear and state_frames()[-1][79] == 0x06)
             managed.clear()
             relayed.clear()

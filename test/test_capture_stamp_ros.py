@@ -11,8 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""The capture stamp survives the real selector, tracker, manager, relay and bridge."""
-
 import os
 from pathlib import Path
 import pty
@@ -30,7 +28,7 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 
 CAMERA_LATENCY_NS = 30_000_000
-PIPELINE_DELAY_NS = 80_000_000  # stamp to selector input
+PIPELINE_DELAY_NS = 80_000_000
 
 
 def ns(stamp):
@@ -120,7 +118,6 @@ def test_capture_stamp_reaches_the_wire():
             for state in raw + [m for m in relayed if m.valid]:
                 assert ns(state.input_stamp) in sent
                 assert ns(state.detection_stamp) == ns(state.input_stamp) - CAMERA_LATENCY_NS
-                # The state is predicted to publish time, never passed off as the capture.
                 assert ns(state.header.stamp) >= ns(state.input_stamp) + PIPELINE_DELAY_NS
             for payload in wire:
                 state_age_ms, detection_age_ms = struct.unpack_from('<HH', payload, 72)

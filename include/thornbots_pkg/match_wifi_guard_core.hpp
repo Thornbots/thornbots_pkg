@@ -23,6 +23,5 @@ class MatchWifiGuard {
   unsigned consecutive_ = 0;
   bool fired_ = false;
 };
-// Atomically publish a fixed request; the parent directory must already exist.
 bool write_wifi_off_request(const std::string &path, std::string &error);
-}  // namespace thornbots_pkg
+}

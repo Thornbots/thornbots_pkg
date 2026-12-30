@@ -12,17 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""
-Launch thornbots_pkg's core nodes and hand off to sentry_localization.
-
-Gets /dji_serial_bridge/pose and /scan onto the graph, owns the robot description, then
-hands off to sentry_localization for map->nav_odom and navigation pose.
-See README.md for design rationale and per-node breakdown.
-
-real_hardware:=true (default) launches dji_serial_bridge_node + sllidar_ros2
-and sets use_sim_time accordingly; run real_hardware:=false against
-sim.launch.py instead.
-"""
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -44,13 +33,11 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def _canonical_real_hardware(context):
-    """Rewrite real_hardware to true/false so every consumer agrees; reject other values."""
     on = evaluate_condition_expression(context, [LaunchConfiguration('real_hardware')])
     return [SetLaunchConfiguration('real_hardware', 'true' if on else 'false')]
 
 
 def _reject_camera_in_sim(context):
-    """Sim launches start their own producer; a camera beside it would be a second one."""
     if (LaunchConfiguration('detection_producer').perform(context) == 'camera'
             and LaunchConfiguration('real_hardware').perform(context) == 'false'):
         raise RuntimeError('detection_producer:=camera needs real_hardware:=true; in sim, keep '
@@ -148,7 +135,6 @@ def generate_launch_description():
         '$THORNBOTS_REMOTE_DDS. See README.md, Remote DDS.'
     )
 
-    # Mapping starts a blank graph; field registration belongs to localization's workflow.
     load_map_arg = DeclareLaunchArgument(
         'load_map', default_value=PythonExpression(
             ["'false' if '", LaunchConfiguration('localization_mode'),
@@ -222,8 +208,6 @@ def generate_launch_description():
         description='With no recent enemy or hit: face the enemy start zone, or hold.'
     )
 
-    # Starting Zone centres of the ARCC Season 2 3v3 Battlefield (sim's default
-    # world); surveyed per-robot overrides belong in launch.env.
     red_start_x_arg = DeclareLaunchArgument(
         'red_start_x', default_value='-5.25', description='Red start field X, metres.')
     red_start_y_arg = DeclareLaunchArgument(
@@ -310,17 +294,13 @@ def generate_launch_description():
         'never matched to a newer camera pose. See README.md.'
     )
 
-    # Remote-DDS switch. A profile that lists the robots' Tailscale peers sends SPDP
-    # to them. ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST kept it local but peers only 4
-    # participant ids, and the 37-participant sim stack timed out its first lockstep hold
-    # (`cv_target ... no ack`, 2026-11-06). Off therefore means config/fastdds_local.xml
-    # (SHM and loopback UDP, peers 127.0.0.1, range 128) and no range; pinned nodes use
-    # _local.xml.
+    # Not ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST: it peers only 4 participant ids, so the
+    # nodes of a full stack miss each other.
     remote = ["'", LaunchConfiguration('remote_dds'), "'.lower() in ('1', 'true')"]
     remote_on = IfCondition(PythonExpression(remote))
     remote_off = UnlessCondition(PythonExpression(remote))
     dds_environment = [
-        # rcl lets ROS_LOCALHOST_ONLY=1 override the range, which also adds SHM.
+        # rcl lets ROS_LOCALHOST_ONLY=1 override the range, which puts SHM back on pinned nodes.
         UnsetEnvironmentVariable('ROS_LOCALHOST_ONLY'),
         UnsetEnvironmentVariable('ROS_AUTOMATIC_DISCOVERY_RANGE', condition=remote_off),
         SetEnvironmentVariable('FASTRTPS_DEFAULT_PROFILES_FILE',
@@ -334,21 +314,13 @@ def generate_launch_description():
             condition=remote_on),
     ]
 
-    # Transport per node. udp_env pins a node to UDP; shm_env leaves it on the
-    # container default (shared memory + UDP) unless dds_transport:=udp_only.
-    # A node on SHM is nearly invisible to `ros2 topic`/`node` run in a shell
-    # on the same machine, so the small high-level publishers -- pose, odom,
-    # TF, CV target -- stay on UDP and remain greppable from a robot terminal.
-    # With remote_dds on, remote machines see every node either way.
-    # See config/fastdds_udp_only.xml (peers) and _local.xml (loopback only).
-    # Pinned nodes also take SYSTEM_DEFAULT: LOCALHOST would add SHM back.
+    # SYSTEM_DEFAULT on pinned nodes, because LOCALHOST would add SHM back.
     udp_profile = PythonExpression([
         "'", os.path.join(pkg_share, 'config', 'fastdds_udp_only'),
         "' + ('' if ", *remote, " else '_local') + '.xml'"])
     udp_env = {'FASTRTPS_DEFAULT_PROFILES_FILE': udp_profile,
                'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SYSTEM_DEFAULT'}
-    # Keys are substitutions: unpinned nodes get two unused variables instead, so
-    # they inherit the environment block above unchanged.
+    # Unpinned nodes get two unused variables instead, so they inherit the environment above.
     pinned = ["'", LaunchConfiguration('dds_transport'), "' == 'udp_only'"]
     shm_env = {
         PythonExpression(["'FASTRTPS_DEFAULT_PROFILES_FILE' if ", *pinned,
@@ -357,15 +329,10 @@ def generate_launch_description():
                           " else 'THORNBOTS_DDS_UNPINNED_RANGE'"]): 'SYSTEM_DEFAULT',
     }
 
-    # Restart one dead node in place: ending the launch would also drop detection and
-    # localization, and navigation cannot reseed away from the start. Hardware only, so
-    # a crash still fails a simulation run. README.md, "Node failures", covers each node.
-    # Capped because a killed node leaves about 0.5 MB in the host's /dev/shm.
+    # Hardware only, so a crash still fails a simulation run. Capped, because each killed node
+    # leaves about 0.5 MB in the host's /dev/shm.
     respawn = {'respawn': real_hardware, 'respawn_delay': 2.0, 'respawn_max_retries': 100}
 
-    # device/baudrate for dji_serial_bridge_node are left at its own defaults
-    # (/dev/ttyTHS1, 115200) -- only the lidar's serial settings are exposed
-    # as launch args here.
     dji_serial_bridge_node = Node(
         package='dji_serial_bridge',
         executable='dji_serial_bridge_node',
@@ -373,19 +340,11 @@ def generate_launch_description():
         output='screen',
         condition=IfCondition(real_hardware),
         parameters=[{'use_sim_time': use_sim_time}],
-        # No remaps: ~/pose stays /dji_serial_bridge/pose, which sim's
-        # pose_emulator publishes too. /pose is slam_toolbox's.
         additional_env=udp_env,
         **respawn,
     )
 
-    # Sole relay onto dji_serial_bridge_node's topics -- sentry_localization
-    # (relocalize corrections) and the CV pipeline (targets) publish on this
-    # node's input topics instead of touching dji_serial_bridge_node
-    # directly; see thornbots_pkg/src/mcb_relay.cpp's header comment. Only meaningful
-    # alongside dji_serial_bridge_node itself, hence the same real_hardware
-    # gate.
-    # Blank mapping has a local-zero map, so retain team-start navigation there.
+    # Blank mapping has a local-zero map, so it keeps team-start navigation.
     absolute_navigation = ["'", LaunchConfiguration('localization_mode'),
                            "' == 'amcl' or ('", LaunchConfiguration('localization_mode'),
                            "' == 'slam' and '", LaunchConfiguration('load_map'), "' == 'true')"]
@@ -421,9 +380,8 @@ def generate_launch_description():
         **respawn,
     )
 
-    # Arrival follows the nominal held firmware position from the relay.
-    # A new process joins the pipes route where the robot is, or sends no goal off it. The
-    # square starts at its first pose, so a new one would be somewhere else: not respawned.
+    # The square starts at the robot's current pose, so a new process would drive
+    # another one: not respawned.
     nav_share = get_package_share_directory('thornbots_nav')
     use_nav2 = ["'", LaunchConfiguration('nav_planner'), "' == 'nav2'"]
     waypoint_nav_node = Node(
@@ -436,7 +394,7 @@ def generate_launch_description():
             LaunchConfiguration('enable_waypoint_nav'), "'.lower() == 'true'"])),
         parameters=[
             os.path.join(nav_share, 'config', 'route.yaml'),
-            # Nav2's own parameters; the fixed route repeats its file, which changes nothing.
+            # The fixed route repeats route.yaml, which changes nothing.
             PythonExpression(["'", os.path.join(nav_share, 'config', ''), "' + ('nav2.yaml' if ",
                               *use_nav2, " else 'route.yaml')"]),
             {'use_sim_time': use_sim_time,
@@ -452,9 +410,7 @@ def generate_launch_description():
             LaunchConfiguration('nav_route'), "' == 'pipes'"])},
     )
 
-    # waypoint_nav refuses Nav2 for the square and without the map frame, and drives the
-    # fixed route, so nothing would ask this for a plan then. No name: it would rename every
-    # node in the process.
+    # No name: it would rename every node in the process.
     nav2_planner_node = Node(
         package='thornbots_nav',
         executable='nav2_planner_host',
@@ -470,12 +426,6 @@ def generate_launch_description():
         **respawn,
     )
 
-    # Publishes odom-frame idle-look CVTargets on /cv/target while no target
-    # state is fresh (the MCB plans aim and fire from /cv/target_state,
-    # relayed by mcb_relay) -- consumed by mcb_relay (real_hardware:=true)
-    # and/or sim's cv_head_aim node (real_hardware:=false), so this runs in
-    # both modes; enable_cv_target_bridge lets you disable it if you intend
-    # to publish /cv/target yourself.
     point_to_cv_target_node = Node(
         package='thornbots_pkg',
         executable='point_to_cv_target',
@@ -518,14 +468,6 @@ def generate_launch_description():
         **respawn,
     )
 
-    # Picks the winning panel out of roi_depth_query's /cv/panel_detections
-    # (ALL detections) and republishes it as the singular panel_topic, its
-    # corners on /cv/panel_polygon and the robot's panels on /cv/robot_panels --
-    # upstream of point_to_cv_target_node in the pipeline, hence its own
-    # enable_target_selector toggle. These two toggles are independent of
-    # enable_cv_target_bridge because sim's shot_hit.launch.py runs its own
-    # point_to_cv_target/target_selector and needs auto.launch.py not to
-    # launch a second copy.
     target_selector_node = Node(
         package='thornbots_pkg',
         executable='target_selector',
@@ -547,11 +489,6 @@ def generate_launch_description():
         **respawn,
     )
 
-    # Tracks the selected robot's armor model in odom from /cv/robot_panels --
-    # downstream of target_selector, upstream of point_to_cv_target's
-    # shot planner. Own enable toggle for the same reason as
-    # target_selector: sim's shot_hit.launch.py needs its own
-    # standalone copy without auto.launch.py launching a second one.
     target_tracker_node = Node(
         package='thornbots_pkg',
         executable='target_tracker',
@@ -594,10 +531,6 @@ def generate_launch_description():
         **respawn,
     )
 
-    # Published as scan_raw, not scan -- lidar_self_filter_node below is the
-    # only thing that publishes the final /scan, for both real_hardware and
-    # sim (see that node's own docstring for why this needs to be a software
-    # filter rather than something modeled in the URDF/world).
     lidar_node = Node(
         package='sllidar_ros2',
         executable='sllidar_node',
@@ -618,7 +551,6 @@ def generate_launch_description():
             'use_sim_time': use_sim_time,
         }],
         additional_env=shm_env,
-        # The driver exits when it cannot start scanning; nothing else restarts it.
         respawn=True,
         respawn_delay=2.0,
     )
@@ -639,7 +571,6 @@ def generate_launch_description():
         **respawn,
     )
 
-    # Reaches the head only through point_to_cv_target's lidar_looks.
     lidar_tracker_node = Node(
         package='thornbots_pkg',
         executable='lidar_tracker',
@@ -714,8 +645,7 @@ def generate_launch_description():
         parameters=[{
             'robot_description': robot_description,
             'use_sim_time': use_sim_time,
-            # Publish every 90 Hz POSE joint state. The 20 Hz default left the
-            # head-mounted lidar's TF up to 50 ms behind each scan; see README.
+            # The 20 Hz default leaves the lidar's TF up to 50 ms behind each scan.
             'publish_frequency': 1000.0,
         }],
         additional_env=udp_env,
@@ -730,8 +660,8 @@ def generate_launch_description():
         **respawn,
     )
 
-    # Not respawned: a new process would acknowledge the MCB's save request and then
-    # ignore it, because the mapping session died with the old one.
+    # Not respawned: a new process would acknowledge the MCB's save request for a session
+    # it no longer has.
     mmm_node = Node(
         package='thornbots_pkg', executable='mmm', output='screen',
         condition=IfCondition(LaunchConfiguration('enable_mmm')),
@@ -749,8 +679,7 @@ def generate_launch_description():
         }], additional_env=udp_env,
     )
 
-    # Resolved only when selected, so sim and CI need no Isaac ROS packages. auto.launch.py
-    # already owns the serial bridge.
+    # Resolved only when selected, so sim and CI need no Isaac ROS packages.
     camera_launch_include = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([
             FindPackageShare('realsense_yolov8_nitros_bridge'),
@@ -789,7 +718,7 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
-        # First: later defaults (mmm_room, autosave_map) read real_hardware.
+        # First: later defaults read real_hardware.
         real_hardware_arg,
         OpaqueFunction(function=_canonical_real_hardware),
         DeclareLaunchArgument(

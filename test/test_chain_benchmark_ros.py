@@ -11,8 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""chain_benchmark reports drops and delays injected into the real CV nodes."""
-
 from pathlib import Path
 import re
 import subprocess
@@ -25,7 +23,6 @@ TRACKED = 'header stamp -> /cv/tracker/target_state'
 
 
 def bench(*args):
-    """Run the harness and return its table as {row name: cells}."""
     exe = Path(get_package_prefix('thornbots_pkg')) / 'lib/thornbots_pkg/chain_benchmark'
     done = subprocess.run([str(exe), *map(str, args)], capture_output=True, text=True, timeout=90)
     assert done.returncode == 0, done.stdout + done.stderr
@@ -36,7 +33,6 @@ def bench(*args):
 
 
 def drops(row):
-    """Return (dropped, published)."""
     return tuple(map(int, re.match(r'(\d+)/(\d+) ', row[5]).groups()))
 
 
@@ -52,7 +48,6 @@ def eventually(check, attempts=3):
 
 @pytest.fixture(scope='module')
 def bag(tmp_path_factory):
-    """4 s of synthetic input as a rosbag."""
     path = tmp_path_factory.mktemp('chain') / 'bag'
     bench('--synthetic', 4, '--save-bag', path)
     return path
@@ -79,7 +74,6 @@ def test_known_delay(bag):
 
 
 def test_overload_drops():
-    # 40 ms per frame serves 25 of 60 Hz; the queue of 10 absorbs a little.
     def check():
         dropped, published = drops(bench('--synthetic', 5, '--delay-ms', 40)[SELECTOR])
         assert published == 300
