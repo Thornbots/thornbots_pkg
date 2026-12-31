@@ -11,8 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""The real mmm node against fake MCB, sensors, TF, SLAM reset and save service."""
-
 import math
 from pathlib import Path
 import signal
@@ -118,7 +116,6 @@ def test_rejected_ready_save_leaves_earlier_directories_alone():
 
         try:
             wait(lambda: mcb.get_subscription_count() == 1)
-            # A save before the 2 is acknowledged is incomplete.
             ready()
             press(3)
             wait(lambda: 'MMM SAVE COMPLETE' in output())
@@ -126,7 +123,6 @@ def test_rejected_ready_save_leaves_earlier_directories_alone():
             press(2)
             pause(5.2)  # the MCB's next save request is outside the 5 s receive window
 
-            # Parked, but the scan is stale when the Ready save starts.
             scanning[0] = False
             pause(0.8)
             reject_ready_save(1)
@@ -134,7 +130,6 @@ def test_rejected_ready_save_leaves_earlier_directories_alone():
             assert not (incomplete / 'save.json').exists()
             assert not list(incomplete.parent.glob('incomplete-failed-*'))
 
-            # A validated snapshot, then a new session whose save service is missing.
             scanning[0] = True
             ready()
             press(2)

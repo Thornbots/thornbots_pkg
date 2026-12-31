@@ -163,7 +163,7 @@ protected:
   rclcpp::Subscription<std_msgs::msg::Header>::SharedPtr no_state_sub;
   std::vector<std_msgs::msg::Header> no_state;
 };
-}  // namespace
+}
 
 TEST_F(TrackerRosTest, FirstCaptureAssignsWithoutConvergenceAndKeepsTrueStamps)
 {
@@ -226,7 +226,6 @@ TEST_F(LatencyTrackerRosTest, EachLatencyAppliesOnceAndInItsOwnDirection)
   constexpr int64_t input = 10000000000LL, now = 10050000000LL;
   tf2_ros::TransformBroadcaster broadcaster(*peer);
   ASSERT_TRUE(spin_until([this]() {return peer->count_subscribers("/tf") == 1;}));
-  // The camera moves at 10 m/s, so the panel's y tells which pose stamp was used.
   for (const int64_t at : {input - 100000000LL, input + 100000000LL}) {
     geometry_msgs::msg::TransformStamped t;
     t.header.frame_id = "odom"; t.child_frame_id = "moving_camera";
@@ -353,7 +352,6 @@ TEST_F(TrackerRosTest, SimDetectionStreamHandoffMeasurements)
     const int64_t capture_ns = tracker->now().nanoseconds() - 40000000LL;
     auto p = capture(capture_ns, 0.85F);
     const double t = ms * 0.001;
-    // A seeded sim detector: parked, translating, then rigidly spinning armor.
     const double y = t < 3.0 ? 0.0 : (t < 6.0 ? (t - 3.0) * 0.5 : 1.5);
     const double yaw = t < 6.0 ? M_PI : M_PI + (t - 6.0) * 6.0;
     const double bearing = std::atan2(-y, -3.0);

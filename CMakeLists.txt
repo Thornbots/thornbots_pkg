@@ -1,7 +1,6 @@
 cmake_minimum_required(VERSION 3.8)
 project(thornbots_pkg)
 
-# Runtime nodes are C++; launch and operator orchestration use Python.
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
@@ -46,7 +45,7 @@ ament_target_dependencies(room_check rclcpp dji_serial_bridge geometry_msgs nav_
   sensor_msgs std_msgs diagnostic_msgs rcl_interfaces tf2_msgs tf2_ros vision_msgs)
 install(TARGETS room_check DESTINATION lib/${PROJECT_NAME})
 
-# Preloaded into the measured nodes by chain_benchmark only; nothing links it.
+# Preloaded by chain_benchmark; nothing links it.
 add_library(callback_timer MODULE src/callback_timer.cpp)
 target_compile_features(callback_timer PRIVATE cxx_std_17)
 ament_target_dependencies(callback_timer tracetools)
@@ -70,7 +69,6 @@ ament_target_dependencies(target_tracker_node PUBLIC
 add_executable(target_tracker src/target_tracker_main.cpp)
 target_link_libraries(target_tracker target_tracker_node)
 
-# Pure logic (no rclcpp), one small library per node, unit-tested standalone.
 foreach(core lidar_tracker_core target_manager_core target_selector_core mcb_relay_core point_to_cv_target_core aim_frames mmm_core match_wifi_guard_core)
   add_library(${core} STATIC src/${core}.cpp)
   target_compile_features(${core} PUBLIC cxx_std_17)
@@ -187,9 +185,7 @@ if(BUILD_TESTING)
   ament_add_gtest(test_aim_frames test/test_aim_frames.cpp)
   target_link_libraries(test_aim_frames aim_frames)
 
-  # Includes launch checks and ROS-free operator workflow regressions.
   find_package(ament_cmake_pytest REQUIRED)
-  # The image's pip anyio ships a pytest plugin that breaks apt pytest; see setup.cfg.
   ament_add_pytest_test(thornbots_pkg_pytest test TIMEOUT 300
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     ENV "PYTEST_ADDOPTS=-p no:anyio --ignore=test/test_chain_benchmark_ros.py")

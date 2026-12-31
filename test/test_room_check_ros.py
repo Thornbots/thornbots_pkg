@@ -11,8 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""room_check measures either decoder's frames and sees that producer stop."""
-
 from pathlib import Path
 import subprocess
 import tempfile
@@ -70,7 +68,7 @@ def test_empty_detector_frames_then_stop(message_type, topic):
                         states.publish(state)
                     frames += 1
                 elif time.monotonic() - started >= 4.2:
-                    if not cleared:  # late, so a clear counted as active fails
+                    if not cleared:
                         clear = TargetState(clear=True)
                         clear.header.stamp = stamp
                         states.publish(clear)
@@ -89,7 +87,6 @@ def test_empty_detector_frames_then_stop(message_type, topic):
             rclpy.shutdown()
     lines = output.splitlines()
     fps = next(line for line in lines if 'YOLO delivered fps' in line)
-    # The producer stopped partway, so cadence fails on the silence, with frames counted.
     assert fps.startswith('FAIL') and 'Hz; max gap' in fps, output
     assert float(fps.split(': ', 1)[1].split()[0]) > 20, output
     latency = next(line for line in lines if 'capture->state latency' in line)

@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Run ament_pep257 over the package; see setup.cfg for the pytest config."""
 from ament_pep257.main import main
 import pytest
 

@@ -7,8 +7,6 @@
 # is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
 # either express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
-"""Independent geometry, artifact and convergence failure checks without ROS."""
-
 import importlib.machinery
 import importlib.util
 import json
@@ -33,7 +31,6 @@ loader.exec_module(workflow)
 
 @pytest.fixture(autouse=True)
 def start_defaults(monkeypatch, tmp_path):
-    # Host tests inject launch-owned defaults without importing ROS launch.
     defaults = {'red_start_x': -3.53, 'red_start_y': -0.426,
                 'blue_start_x': 3.53, 'blue_start_y': -0.426}
     monkeypatch.setattr(workflow, 'launch_start_defaults', lambda: dict(defaults))
@@ -441,7 +438,6 @@ def test_room_localize_no_odometry_seed_and_rejects_rf2o_override(monkeypatch):
     )
     workflow.main()
     assert 'use_rf2o:=false' in captured
-    # seeded_ekf seeds AMCL from the referee team's start: the last value of each wins.
     resolved = dict(a.split(':=', 1) for a in captured if ':=' in a)
     for team in ('red', 'blue'):
         assert workflow.team_start(team, resolved) == (0.1, -0.2)
@@ -495,7 +491,6 @@ def test_registration_known_wall_in_field_coordinates(team, sign, heading):
     correction, _ = workflow.registration(
         [sign * 3.53, -0.426, 0], sign * 3.4, -0.226, heading, heading
     )
-    # A wall 1 m toward +x and 2 m toward +y from the parked root.
     assert workflow.transform((sign * 3.53 + 1, -0.426 + 2), correction) == pytest.approx(
         (sign * 3.4 + 1, -0.226 + 2)
     )
@@ -538,7 +533,7 @@ def test_field_rejects_old_headings(team, sign, yaw, reported):
 
 @pytest.mark.parametrize('team,sign', [('red', -1), ('blue', 1)])
 def test_field_trusts_boot_contract_over_placeholder_chassis_yaw(team, sign):
-    # POSE has no chassis yaw, so captures record 0; registration uses the pi/2 contract.
+    # POSE has no chassis yaw, so captures record 0.
     boot = {'team': team, 'raw_odom': [0, 0], 'chassis_yaw': 0}
     workflow.validate_field(boot, team, sign * 3.53, -0.426, math.pi / 2)
     correction, root = workflow.registration(
@@ -552,7 +547,7 @@ def test_registration_places_known_wall_pixels():
     meta = metadata()
     meta.update(resolution=0.1, origin=[-5, -1, 0])
     pixels = np.full((20, 30), 254, dtype=np.uint8)
-    pixels[:, 20] = 0  # Wall x=-2.95, cell centres from y=-0.95 through 0.95.
+    pixels[:, 20] = 0
     correction, _ = workflow.registration([-4.625, 0, 0], -4.5, 0.2, 0, 0)
     output, raster = workflow.rotate_grid(meta, pixels, correction)
     rows, cols = np.where(raster == 0)

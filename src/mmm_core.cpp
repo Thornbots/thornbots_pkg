@@ -22,12 +22,10 @@ namespace thornbots_pkg::mmm
 {
 namespace
 {
-// Allow practical re-parking with independent translation/yaw hysteresis.
 constexpr double kStartEntryDistanceM = 0.50;
 constexpr double kStartEntryYawRad = 15.0 * M_PI / 180.0;
 constexpr double kStartExitDistanceM = 0.60;
 constexpr double kStartExitYawRad = 18.0 * M_PI / 180.0;
-// Boot must remain on the mark; only save-time raw odometry gets more room.
 constexpr double kBootSpawnDistanceM = 0.30;
 constexpr double kSaveSpawnDistanceM = 0.50;
 
@@ -43,7 +41,7 @@ bool transaction(int number)
 {
   return number == 2 || number == 4 || number == 6;
 }
-}  // namespace
+}
 
 bool near_raw_start(double x, double y, SpawnCheck check)
 {
@@ -251,4 +249,4 @@ void Workflow::tick(bool at_start, double now)
     announced_ = desired;
   }
 }
-}  // namespace thornbots_pkg::mmm
+}

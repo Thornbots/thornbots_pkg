@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// lidar_tracker in process: scan, map, TF and target in, labelled tracks out.
-
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -43,7 +41,6 @@ using thornbots_pkg::msg::LidarTrackArray;
 namespace
 {
 
-// The robot sits at (5, 5) in an empty 10 m map with a head-sized return 2 m ahead.
 class Rig : public ::testing::Test
 {
 protected:
@@ -119,7 +116,6 @@ protected:
     for (int i = 177; i <= 183; ++i) {s.ranges[i] = 2.0F;}
     return s;
   }
-  // One scan ending at stamp with the robot turned to yaw, linearly over scan_time.
   void scan_at(const rclcpp::Time & stamp, double yaw = 0.0, double scan_time = 0.0)
   {
     PanelDetectionArray frame;
@@ -128,7 +124,6 @@ protected:
     for (const double back : {scan_time + 0.01, 0.0}) {
       auto pose = link("map", "odom");
       pose.header.stamp = stamp - rclcpp::Duration::from_seconds(back);
-      // Turn about the robot at (5, 5), so it stays there.
       const double angle = back > 0.0 && scan_time > 0.0 ? 0.0 : yaw;
       pose.transform.translation.x = 5 - 5 * std::cos(angle) + 5 * std::sin(angle);
       pose.transform.translation.y = 5 - 5 * std::sin(angle) - 5 * std::cos(angle);
@@ -142,7 +137,6 @@ protected:
     scan->publish(s);
     spin(0.07);
   }
-  // One scan, a live camera frame and, if asked, a target stamped ahead of all TF.
   void sweep(bool with_target, int panel_class = -1)
   {
     const auto stamp = io->now();
@@ -181,7 +175,7 @@ protected:
   LidarTrackArray::ConstSharedPtr latest;
 };
 
-}  // namespace
+}
 
 TEST_F(Rig, ATargetStampedAheadOfTfStillLabelsItsTrack)
 {
@@ -214,12 +208,11 @@ TEST_F(Rig, AVisibleEnemyWithoutATargetIsNotCheckedEmpty)
   ref.is_on_blue_team = true;
   referee->publish(ref);
   spin(0.1);
-  // The target nodes are off: a red panel is in every frame, no target ever comes.
   for (int i = 0; i < 12; ++i) {sweep(false, 6);}
   ASSERT_TRUE(latest);
   ASSERT_EQ(latest->tracks.size(), 1u);
   EXPECT_EQ(latest->tracks[0].label, LidarTrack::UNCHECKED);
-  for (int i = 0; i < 14; ++i) {sweep(false, 2);}  // a teammate's panel is no enemy
+  for (int i = 0; i < 14; ++i) {sweep(false, 2);}
   ASSERT_EQ(latest->tracks.size(), 1u);
   EXPECT_EQ(latest->tracks[0].label, LidarTrack::CHECKED_EMPTY);
 }
@@ -234,7 +227,7 @@ TEST_F(Rig, ALookAwayDuringASkippedSweepRestartsTheLook)
   for (int i = 5; i < 9; ++i) {scan_at(at(0.1 * i));}
   ASSERT_TRUE(latest);
   ASSERT_EQ(latest->tracks.size(), 1u);
-  EXPECT_EQ(latest->tracks[0].hits, 8u);  // the turning sweep was skipped
+  EXPECT_EQ(latest->tracks[0].hits, 8u);
   EXPECT_EQ(latest->tracks[0].label, LidarTrack::UNCHECKED);
   EXPECT_EQ(rclcpp::Time(latest->tracks[0].last_return), rclcpp::Time(latest->header.stamp));
   for (int i = 9; i < 13; ++i) {scan_at(at(0.1 * i));}
@@ -257,8 +250,7 @@ TEST_F(Rig, ARestartedClockDropsTracksWhenItsFirstSweepIsSkipped)
 TEST_F(Rig, ReversedRaysAreDeskewedInMeasuredOrder)
 {
   start(true, true);
-  // We drive at 2 m/s in +x through the 0.1 s sweep. The robot behind is in the first
-  // published rays, so sllidar measured it last, 2 m behind where the sweep ended.
+  // The robot behind is in the first published rays, which sllidar measured last.
   const auto begin = io->now();
   auto pose = link("map", "odom");
   for (const double t : {0.0, 0.15}) {

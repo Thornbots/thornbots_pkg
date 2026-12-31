@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Sole outgoing application relay. Absolute map fixes and raw odometry feed
-// the ROS-free Relocalizer; CV stays in raw odom. See README.md#mcb_relay.
-
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
@@ -47,7 +44,7 @@ double stamp_s(const builtin_interfaces::msg::Time & t)
 {
   return static_cast<double>(rclcpp::Time(t).nanoseconds()) * 1e-9;
 }
-}  // namespace
+}
 
 class McbRelay : public rclcpp::Node
 {
@@ -66,12 +63,11 @@ public:
     p.error_threshold_m = declare_parameter("error_threshold_meters", p.absolute_policy ? 0.10 : 0.05);
     p.n_sigma = declare_parameter("n_sigma", p.absolute_policy ? 0.5 : 3.0);
     p.max_std_m = declare_parameter("max_std_m", p.absolute_policy ? 0.35 : p.max_std_m);
-    // Placeholders, unmeasured: one UART leg (USB-serial latency timer
-    // included), the MCB's poll of its RX buffer, and their spread.
+    // Unmeasured placeholders.
     p.uart_latency_s = declare_parameter("uart_latency_s", 0.005);
     p.mcb_read_delay_s = declare_parameter("mcb_read_delay_s", 0.002);
     p.latency_std_s = declare_parameter("latency_std_s", 0.003);
-    p.hold_off_s = declare_parameter("hold_off_s", 0.3);  // limit navigation fix rate
+    p.hold_off_s = declare_parameter("hold_off_s", 0.3);
     const auto cv_target_in = declare_parameter("cv_target_input_topic", std::string("/cv/target"));
     const auto cv_target_out = declare_parameter(
       "cv_target_output_topic", std::string("/dji_serial_bridge/cv_target"));
@@ -79,7 +75,7 @@ public:
       "target_state_input_topic", std::string("/cv/target_state"));
     const auto target_state_out = declare_parameter(
       "target_state_output_topic", std::string("/dji_serial_bridge/target_state"));
-    // MCB patrol permission for both outputs; false stops firmware patrol.
+    // false stops firmware patrol.
     type_c_based_patrol_ = declare_parameter("type_c_based_patrol", false);
     p.max_pose_age_s = declare_parameter("max_pose_age_s", 0.2);
     p.max_jump_m = declare_parameter("max_jump_m", 1.0);
@@ -99,7 +95,6 @@ public:
     const double red_y = declare_parameter("red_start_y", -3.0);
     const double blue_x = declare_parameter("blue_start_x", 5.25);
     const double blue_y = declare_parameter("blue_start_y", -3.0);
-    // Practice side without a referee; a REF_SYS with a robot ID still replaces it.
     const auto explicit_team = declare_parameter("explicit_team", std::string(""));
     if (!explicit_team.empty() && explicit_team != "red" && explicit_team != "blue") {
       throw std::invalid_argument("explicit_team must be empty, red or blue");
@@ -123,9 +118,7 @@ public:
         if (msg->number == 7) {relocalizer_.acknowledge(stamp_s(msg->header.stamp));}
       });
     navigation_pub_ = create_publisher<Odometry>("/mcb/navigation_odom", 10);
-    // Lockstep simulation only: decide on the localization sample's own stamp, not this
-    // node's clock, which can trail the sample's by scheduling; and answer each raw
-    // odometry sample so the POSE probe knows the relay has it.
+    // Lockstep simulation only.
     message_clock_ = declare_parameter("message_clock", false);
     const auto odom_ack_topic = declare_parameter("raw_odom_ack_topic", std::string(""));
     if (!odom_ack_topic.empty()) {
@@ -133,7 +126,6 @@ public:
     }
 
     relocalize_pub_ = create_publisher<PointStamped>(relocalize_out, 10);
-    // Lockstep: a Header per localization sample that sends no RELOCALIZE.
     const auto none_topic = declare_parameter("relocalize_none_topic", std::string(""));
     if (!none_topic.empty()) {
       none_pub_ = create_publisher<std_msgs::msg::Header>(none_topic, 100);
@@ -144,7 +136,6 @@ public:
       localization_odom_topic, 10,
       [this](Odometry::ConstSharedPtr m) {localization_odom_callback(*m);});
 
-    // Matches dji_serial_bridge_node's SensorDataQoS ~/cv_target sub.
     cv_target_pub_ = create_publisher<CVTarget>(cv_target_out, rclcpp::SensorDataQoS());
     cv_target_sub_ = create_subscription<CVTarget>(
       cv_target_in, rclcpp::SensorDataQoS(),
@@ -154,7 +145,6 @@ public:
         cv_target_pub_->publish(out);
       });
 
-    // Matches dji_serial_bridge_node's SensorDataQoS ~/target_state sub.
     target_state_pub_ = create_publisher<TargetState>(target_state_out, rclcpp::SensorDataQoS());
     target_state_sub_ = create_subscription<TargetState>(
       target_state_in, rclcpp::SensorDataQoS(),
@@ -177,8 +167,7 @@ public:
 private:
   void raw_odom_callback(const Odometry & msg)
   {
-    // Twist is in the child frame; the chassis holds its heading, so it reads
-    // as odom (the old speed gate relied on the same).
+    // Twist is in the child frame, which reads as odom because the chassis frame is heading-fixed.
     relocalizer_.add_odom(
       stamp_s(msg.header.stamp), msg.pose.pose.position.x, msg.pose.pose.position.y,
       msg.twist.twist.linear.x, msg.twist.twist.linear.y);
@@ -189,7 +178,6 @@ private:
       out.pose.covariance[0] = out.pose.covariance[7] = std::numeric_limits<double>::infinity();
       out.pose.pose.position.x = nav->first;
       out.pose.pose.position.y = nav->second;
-      // Firmware holds a translation offset; its axes remain raw field-aligned axes.
       navigation_pub_->publish(out);
     }
     if (odom_ack_pub_) {
@@ -247,7 +235,7 @@ private:
   rclcpp::Subscription<TargetState>::SharedPtr target_state_sub_;
 };
 
-}  // namespace thornbots_pkg
+}
 
 int main(int argc, char ** argv)
 {

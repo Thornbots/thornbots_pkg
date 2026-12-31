@@ -90,4 +90,4 @@ Vector3d enemy_zone(
   return {blue ? red_x : blue_x, blue ? red_y : blue_y, height};
 }
 
-}  // namespace thornbots_pkg
+}

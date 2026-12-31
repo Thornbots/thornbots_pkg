@@ -19,5 +19,5 @@
 namespace thornbots_pkg
 {
 std::shared_ptr<rclcpp::Node> make_target_tracker(const rclcpp::NodeOptions & options);
-}  // namespace thornbots_pkg
-#endif  // THORNBOTS_PKG__TARGET_TRACKER_NODE_HPP_
+}
+#endif

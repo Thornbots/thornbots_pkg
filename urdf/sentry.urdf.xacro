@@ -1,12 +1,6 @@
 <?xml version="1.0"?>
-<!-- The sentry as robot_state_publisher publishes it: sim/urdf/sentry_v2/sentry_v2.urdf's
-     frames and meshes, with the wheel and suspension joints fixed because
-     /joint_states only carries chassis_yaw, headlink and headpitch. sim's
-     test_urdf_constants.py pins the chain to the sim model.
-     root is heading-fixed (odom->root carries no yaw): the chassis turns
-     under it on chassis_yaw, and the head hangs off root with headlink at
-     the MCB's world head yaw, so lidar and camera never see chassis yaw.
-     The yaw bearing is centred on root; see README.md#robot-geometry. -->
+<!-- root is heading-fixed. The head hangs off root at the MCB's world head yaw, not off the
+     chassis, so chassis yaw never moves the lidar or camera. -->
 <robot name="sentry" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="lidar_x" default="-0.105"/>
   <xacro:arg name="lidar_y" default="-0.193326"/>
@@ -160,10 +154,7 @@
     <child link="wheel_3"/>
     <origin xyz="0 0 0" rpy="0 0 0"/>
   </joint>
-  <!-- Armor faces from the CAD, as sim/urdf/sentry_v2/sentry_v2.urdf generates them:
-       origin at the face centre, +x the outward normal (canted 15 deg up), +y
-       horizontal. The face is 0.135 (y) by 0.125 (z) m: the Small Armor
-       Module, the only size in ARCC 2026. -->
+  <!-- Armor frames: origin at the face centre, +x the outward normal, +y horizontal. -->
   <link name="armor_0">
     <visual>
       <geometry><box size="0.003 0.135 0.125"/></geometry>
@@ -214,17 +205,14 @@
     <child link="lidar"/>
     <origin xyz="$(arg lidar_x) $(arg lidar_y) $(arg lidar_z)" rpy="0 0 $(arg lidar_yaw)"/>
   </joint>
-  <!-- The D435's RGB lens (the CAD's RGB FOV apex, 44 mm left of the IR
-       apex), which /cv/panel_detections are deprojected from. -->
+  <!-- The RGB lens, not the IR one: /cv/panel_detections are deprojected from it. -->
   <link name="camera"/>
   <joint name="cameralink" type="fixed">
     <parent link="head_pitch"/>
     <child link="camera"/>
     <origin xyz="0.095699877 0.0325 0.055000043" rpy="0 0 0"/>
   </joint>
-  <!-- Aiming origin on the pitch axis, between the flywheels, pointing
-       along head_pitch +x. Only the lateral offset comes from the CAD;
-       sim/urdf/sentry_v2.urdf.xacro adds the same frame. -->
+  <!-- Aiming origin, along head_pitch +x. sim/urdf/sentry_v2.urdf.xacro adds the same frame. -->
   <link name="muzzle"/>
   <joint name="muzzlelink" type="fixed">
     <parent link="head_pitch"/>

@@ -29,7 +29,7 @@ void Relocalizer::reset_odom(const OdomSample & next)
     recovery_ = Recovery{sent_offset_x_, sent_offset_y_,
       last.x + sent_offset_x_ - next.x, last.y + sent_offset_y_ - next.y,
       p_.max_reboot_error_m + p_.reboot_coast_s * std::hypot(last.vx, last.vy)};
-  } else if (recovery_) {  // reset again before a fix was accepted
+  } else if (recovery_) {
     recovery_->new_x += last.x - next.x;
     recovery_->new_y += last.y - next.y;
   }
@@ -57,7 +57,7 @@ void Relocalizer::add_odom(double t, double x, double y, double vx, double vy)
   if (!odom_.empty() && (t < odom_.back().t ||
     std::hypot(x - odom_.back().x, y - odom_.back().y) > 1.0))
   {
-    reset_odom({t, x, y, vx, vy});  // clock reset or raw odometry discontinuity
+    reset_odom({t, x, y, vx, vy});
   }
   odom_.push_back({t, x, y, vx, vy});
   while (!odom_.empty() && odom_.front().t < t - p_.history_s) {
@@ -74,7 +74,6 @@ std::optional<std::pair<double, double>> Relocalizer::odom_at(double t, double m
     const auto & last = odom_.back();
     return std::make_pair(last.x + last.vx * (t - last.t), last.y + last.vy * (t - last.t));
   }
-  // First sample with stamp >= t (bisect_left).
   const auto it = std::lower_bound(
     odom_.begin(), odom_.end(), t, [](const OdomSample & s, double v) {return s.t < v;});
   const OdomSample & b = *it;
@@ -170,4 +169,4 @@ std::optional<RelocalizeCommand> Relocalizer::decide(
   return RelocalizeCommand{raw_x + dx, raw_y + dy, apply_t, error, std_m};
 }
 
-}  // namespace thornbots_pkg
+}

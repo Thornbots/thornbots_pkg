@@ -12,10 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Pure idle-look math for point_to_cv_target (no rclcpp), unit-tested
-// standalone in test/test_point_to_cv_target_core.cpp. Aim planning and firing
-// belong to the MCB; see README.md's ### point_to_cv_target.
-
 #ifndef THORNBOTS_PKG__POINT_TO_CV_TARGET_CORE_HPP_
 #define THORNBOTS_PKG__POINT_TO_CV_TARGET_CORE_HPP_
 
@@ -28,10 +24,8 @@ namespace thornbots_pkg
 
 using Eigen::Vector3d;
 
-// Python-style floor modulo: the result takes the divisor's sign.
 double py_mod(double a, double b);
 
-// Running mean/count of now-minus-detection-stamp latency samples (seconds).
 class LatencyStat
 {
 public:
@@ -44,16 +38,13 @@ private:
   double mean_ = 0.0;
 };
 
-// Wrap an angle to [-pi, pi).
 double wrap_to_pi(double a);
 
-// Idle look priority and bounded yaw changes. Times are capture/event seconds;
-// gun yaw and points are in raw start-relative odom. Firmware owns hit turns.
+// Times are capture/event seconds; yaw and points are in raw odom.
 class IdleLook
 {
 public:
   enum class Source {LastEnemy, Hit, LidarTrack, Zone, Hold};
-  // lidar_track: a track is worth a look; it outranks only the zone and hold.
   Source source(
     double now_s, double target_timeout_s, bool hold, bool lidar_track = false) const;
   void target_seen(double stamp_s, const Vector3d & point);
@@ -72,6 +63,6 @@ private:
 Vector3d enemy_zone(
   bool blue, double red_x, double red_y, double blue_x, double blue_y, double height);
 
-}  // namespace thornbots_pkg
+}
 
-#endif  // THORNBOTS_PKG__POINT_TO_CV_TARGET_CORE_HPP_
+#endif

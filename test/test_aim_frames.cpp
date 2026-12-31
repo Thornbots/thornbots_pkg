@@ -23,7 +23,7 @@ Eigen::Isometry3d pose(double x, double y, double yaw = 0.0)
   out.linear() = Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()).toRotationMatrix();
   return out;
 }
-}  // namespace
+}
 
 TEST(AimFrames, NavigationCorrectionPreservesRawAimAndCameraChain)
 {

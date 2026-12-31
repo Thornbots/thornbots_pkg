@@ -12,10 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// lidar_tracker node: /scan (skipping sweeps while the lidar turns fast) and
-// the saved /map -> map-frame robot tracks on /lidar/tracks and rviz markers on
-// /lidar/markers. It commands nothing. Design: README.md#lidar_tracker.
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -57,7 +53,7 @@ double yaw(const tf2::Transform & t)
   t.getBasis().getRPY(roll, pitch, heading);
   return heading;
 }
-}  // namespace
+}
 class LidarTracker : public rclcpp::Node
 {
 public:
@@ -70,11 +66,9 @@ public:
       throw std::invalid_argument("lidar_obstacle_margin_m must be in [0, 2]");
     }
     tracker_ = lidar::Tracker(parameters);
-    // Only a saved field map separates robots from obstacles; a live one maps robots too.
     saved_map_ = declare_parameter("saved_map", false);
     instantaneous_ = declare_parameter("scan_is_instantaneous", false);
-    // sllidar publishes an upright lidar's rays last-measured first, with a positive
-    // time_increment (sllidar_ros2/README.md).
+    // sllidar publishes an upright lidar's rays last-measured first.
     rays_reversed_ = declare_parameter("rays_reversed", false);
     odom_frame_ = declare_parameter("odom_frame", std::string("odom"));
     max_rate_ = declare_parameter("max_lidar_rate_rad_s", 0.75);
@@ -162,8 +156,6 @@ private:
     if (end > sweep_start &&
       !lidar::sweep_is_still(*headings, sweep_start.seconds(), end.seconds(), max_rate_))
     {
-      // Held tracks stay published (predicted, last_return unchanged), and the camera
-      // may have looked away from one.
       RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 5000,
         "Skipping a sweep: the lidar was turning too fast");
       label(end);
@@ -201,9 +193,7 @@ private:
       return false;
     }
   }
-  // Lidar heading in odom_frame across the sweep, so chassis turns count as
-  // well as head turns; nullopt until TF covers the sweep. The end keeps its exact
-  // stamp: rounded up through a double, it would wait for one more transform.
+  // The end keeps its exact stamp: rounded up through a double, it would wait for one more TF.
   std::optional<std::vector<std::pair<double, double>>> sweep_headings(
     const std::string & frame, const rclcpp::Time & from, const rclcpp::Time & to)
   {
@@ -231,8 +221,7 @@ private:
         const rclcpp::Time stamp(target_->header.stamp, get_clock()->get_clock_type());
         const double age = (end - stamp).seconds();
         if (std::abs(age) <= kCameraMaxAgeS) {
-          // Its frame is world-fixed and the state is predicted to `end`; TF may not
-          // reach a stamp newer than this scan.
+          // Not at the target's own stamp: TF may not reach one newer than this scan.
           const auto cv = transform(buffer_.lookupTransform("map", target_->header.frame_id,
               end).transform);
           const auto & c = target_->center;
@@ -241,15 +230,14 @@ private:
           enemy = lidar::Point{p.x(), p.y()};
         }
       }
-      // An enemy panel without an assigned target (the target nodes are off, restarting or
-      // undecided) must not read as an empty view.
+      // An enemy panel with no assigned target must not read as an empty view.
       const auto recent = [&end](const std::optional<double> & stamp) {
           return stamp && std::abs(end.seconds() - *stamp) <= kCameraMaxAgeS;
         };
       tracker_.camera(end.seconds(), {camera.getOrigin().x(), camera.getOrigin().y()}, yaw(camera),
         enemy, recent(camera_stamp_) && !recent(enemy_panel_stamp_));
     } catch (const tf2::TransformException &) {
-      // Missing camera data must not suppress lidar tracks or imply an empty view.
+      // Missing camera data must not suppress lidar tracks.
     }
   }
   void publish(const std::vector<lidar::Track> & tracks, const rclcpp::Time & stamp)
@@ -307,4 +295,4 @@ std::shared_ptr<rclcpp::Node> make_lidar_tracker(const rclcpp::NodeOptions & opt
 {
   return std::make_shared<LidarTracker>(options);
 }
-}  // namespace thornbots_pkg
+}

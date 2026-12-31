@@ -12,12 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Times every callback of an unmodified node. chain_benchmark LD_PRELOADs this
-// into the nodes it starts, where it replaces the ros2_tracing tracepoints
-// rclcpp and rcl already call. Without the preload a node never loads it.
-// Rows are written to $CHAIN_BENCHMARK_TRACE when the node exits:
-//   call|publish <steady ns> <duration ns> <topic, or "timer <period> ms">
-// See README.md, "Chain benchmark".
+// LD_PRELOADed: these definitions replace the ros2_tracing tracepoints rclcpp and rcl call.
+// Rows: call|publish <steady ns> <duration ns> <topic, or "timer <period> ms">
 
 #include <chrono>
 #include <cstdint>
@@ -43,7 +39,7 @@ struct Recorder
 {
   struct Row
   {
-    const void * key;  // callback, or publisher handle
+    const void * key;
     int64_t start, duration;
     bool publish;
   };
@@ -61,7 +57,7 @@ struct Recorder
     std::ofstream out(path);
     for (const auto & r : rows) {
       const auto name = names.find(r.key);
-      if (name == names.end()) {continue;}  // services
+      if (name == names.end()) {continue;}
       out << (r.publish ? "publish " : "call ") << r.start << ' ' << r.duration << ' ' <<
         name->second << '\n';
     }
@@ -71,7 +67,6 @@ struct Recorder
     const std::lock_guard<std::mutex> lock(mutex);
     names[key] = value;
   }
-  // Name `to` after `from`: rcl handle -> rclcpp object -> callback.
   void link(const void * from, const void * to)
   {
     const std::lock_guard<std::mutex> lock(mutex);
@@ -100,7 +95,7 @@ struct Recorder
 
 Recorder recorder;
 thread_local int64_t callback_start_ns = 0;
-}  // namespace
+}
 
 extern "C"
 {
@@ -146,4 +141,4 @@ void ros_trace_callback_end(const void * callback)
 {
   recorder.add({callback, callback_start_ns, steady_ns() - callback_start_ns, false});
 }
-}  // extern "C"
+}

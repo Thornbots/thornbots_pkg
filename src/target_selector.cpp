@@ -12,13 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Pick the single panel to shoot at from all detections. /cv/panel_detections
-// (PanelDetectionArray, 3D) -> team filter -> per-cluster best panel ->
-// robot-level hysteresis -> the winner on /cv/panel_detection with its corners
-// on /cv/panel_polygon, and all of that robot's panels, winner first, on
-// /cv/robot_panels for target_tracker. Logic is in target_selector_core.hpp.
-// See README.md's ### target_selector Notes.
-
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -76,7 +69,6 @@ public:
     array_sub_ = create_subscription<PanelDetectionArray>(
       panel_array_topic, 10,
       [this](PanelDetectionArray::ConstSharedPtr msg) {on_array(*msg);});
-    // Matches dji_serial_bridge_node's ~/ref_sys SensorDataQoS publisher.
     ref_sys_sub_ = create_subscription<RefSysStatus>(
       ref_sys_topic_, rclcpp::SensorDataQoS(),
       [this](RefSysStatus::ConstSharedPtr msg) {on_ref_sys(*msg);});
@@ -122,7 +114,6 @@ private:
     }
   }
 
-  // True when robot_panels was published for this frame.
   bool select(const PanelDetectionArray & msg)
   {
     struct Candidate
@@ -160,10 +151,9 @@ private:
     }
     const auto clusters = group_panels(points, panel_group_radius_m_);
     std::vector<ClusterInfo> infos;
-    std::vector<const std::vector<int> *> members;  // by cluster key (best index)
+    std::vector<const std::vector<int> *> members;
     members.assign(candidates.size(), nullptr);
     for (const auto & indices : clusters) {
-      // Best panel within this cluster, per-frame, no stickiness.
       int best_idx = indices[0];
       for (int i : indices) {
         if (candidates[i].score > candidates[best_idx].score) {
@@ -188,9 +178,6 @@ private:
     polygon.polygon.points.assign(winner.corners.begin(), winner.corners.end());
     polygon_pub_->publish(polygon);
 
-    // Every panel of the winning robot, winner first: target_tracker's armor
-    // model needs them all, since one per-frame pick flips between two visible
-    // panels and breaks the spin estimate. See README.md.
     PanelDetectionArray robot;
     robot.header = msg.header;
     winner.confidence = 1.0F;
@@ -212,7 +199,7 @@ private:
   double centrality_max_angle_rad_, panel_group_radius_m_;
   std::set<int> priority_class_ids_;
   RobotHysteresis hysteresis_;
-  std::optional<bool> is_blue_team_;  // nullopt until a RefSysStatus carries a robot ID
+  std::optional<bool> is_blue_team_;
   rclcpp::Publisher<PanelDetection>::SharedPtr pub_;
   rclcpp::Publisher<PanelDetectionArray>::SharedPtr robot_panels_pub_;
   rclcpp::Publisher<PolygonStamped>::SharedPtr polygon_pub_;
@@ -220,7 +207,7 @@ private:
   rclcpp::Subscription<RefSysStatus>::SharedPtr ref_sys_sub_;
 };
 
-}  // namespace thornbots_pkg
+}
 
 int main(int argc, char ** argv)
 {

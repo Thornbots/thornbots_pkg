@@ -42,15 +42,14 @@ Matrix3d quat_to_rot(double x, double y, double z, double w)
   return R;
 }
 
-// A track look re-aims this far off, so the track stays inside lidar_tracker's
-// look_half_angle (0.35 rad) and gets checked.
+// Under lidar_tracker's look_half_angle (0.35 rad), so the track stays in the look.
 constexpr double kLidarLookSwitchRad = 0.25;
 constexpr double kTracksMaxAgeS = 0.5;
 constexpr double kLidarLookSettleS = 2.0;
 
 double seconds(const rclcpp::Duration & d) {return static_cast<double>(d.nanoseconds()) / 1e9;}
 double seconds(const rclcpp::Time & t) {return static_cast<double>(t.nanoseconds()) / 1e9;}
-}  // namespace
+}
 
 PointToCvTarget::PointToCvTarget(const rclcpp::NodeOptions & options)
 : Node("point_to_cv_target", options)
@@ -71,7 +70,7 @@ PointToCvTarget::PointToCvTarget(const rclcpp::NodeOptions & options)
   if (idle_direction_ != "zone" && idle_direction_ != "hold") {
     throw std::invalid_argument("idle_direction must be zone or hold");
   }
-  // Field coordinates; transform into the continuous raw aim frame before use.
+  // field frame
   red_start_x_ = declare_parameter<double>("red_start_x");
   red_start_y_ = declare_parameter<double>("red_start_y");
   blue_start_x_ = declare_parameter<double>("blue_start_x");
@@ -81,7 +80,6 @@ PointToCvTarget::PointToCvTarget(const rclcpp::NodeOptions & options)
   {
     throw std::invalid_argument("Team starts must be finite field coordinates");
   }
-  // Practice side without a referee, as localization's seed_explicit_team.
   const auto explicit_team = declare_parameter("explicit_team", std::string(""));
   if (!explicit_team.empty() && explicit_team != "red" && explicit_team != "blue") {
     throw std::invalid_argument("explicit_team must be empty, red or blue");
@@ -97,11 +95,8 @@ PointToCvTarget::PointToCvTarget(const rclcpp::NodeOptions & options)
     throw std::invalid_argument("idle rate/switch must be finite and nonnegative");
   }
   muzzle_frame_ = declare_parameter("muzzle_frame", std::string("muzzle"));
-  // Bench only: a Header per publish tick, sent or not, for lockstep.
   const auto tick_topic = declare_parameter("tick_topic", std::string(""));
   const auto state_ack_topic = declare_parameter("state_ack_topic", std::string(""));
-  // Lockstep: a Header at each tick that sent no CV_TARGET, so a chain waits on that
-  // or the bridge's TX ack, whichever the tick produced.
   const auto none_topic = declare_parameter("cv_target_none_topic", std::string(""));
 
   allow_latest_tf_ = declare_parameter("allow_latest_tf", true);
@@ -116,13 +111,9 @@ PointToCvTarget::PointToCvTarget(const rclcpp::NodeOptions & options)
     "~/latest_tf_fallbacks", rclcpp::QoS(1).reliable().transient_local());
   fallback_pub_->publish(std_msgs::msg::UInt32{});
   tf_buffer_ = std::make_shared<tf2_ros::Buffer>(get_clock());
-  // /tf shares this node's executor, so every lookup below is non-blocking: a
-  // timeout wait in a callback starves /tf. See README.md.
+  // /tf shares this node's executor, so a lookup with a timeout would starve it.
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_, this, false);
 
-  // Sensor-like, best-effort traffic: a dropped idle point is far less
-  // harmful than blocking on a slow/disconnected subscriber, and this matches
-  // mcb_relay's cv_target subscriber QoS.
   pub_ = create_publisher<CVTarget>(output_topic, rclcpp::SensorDataQoS());
   send_target_ = [this](const CVTarget & m) {pub_->publish(m);};
   target_state_sub_ = create_subscription<TargetState>(
@@ -193,7 +184,7 @@ void PointToCvTarget::start_timers(double publish_rate_hz)
 void PointToCvTarget::on_target_state(TargetState::ConstSharedPtr msg)
 {
   const rclcpp::Time now = clock_now();
-  // Account for the held state's age before replacing it, even between ticks.
+  // Expire the held state before replacing it, even between ticks.
   check_timeout();
   if (!latest_state_ || msg->robot_track_id != latest_state_->robot_track_id) {
     RCLCPP_INFO(get_logger(), "target_state: tracking robot %u", msg->robot_track_id);
@@ -209,7 +200,6 @@ void PointToCvTarget::on_target_state(TargetState::ConstSharedPtr msg)
     last_assignment_receipt_ = now;
     idle_.target_seen(seconds(now), Vector3d(msg->center.x, msg->center.y, msg->center.z));
   } else {
-    // Neither assigned nor clear: cannot replace the remembered assignment.
     if (send_ack_) {send_ack_(msg->header);}
     return;
   }
@@ -235,7 +225,7 @@ geometry_msgs::msg::TransformStamped PointToCvTarget::lookup_tf(
   }
   const auto at = clock_now() - rclcpp::Duration::from_seconds(lag_s);
   if (at.nanoseconds() <= 0) {
-    // A zero stamp means "newest" to tf2, which is exactly what this mode avoids.
+    // tf2 reads a zero stamp as "newest".
     throw tf2::LookupException("the simulation has not run " +
       std::to_string(lag_s) + " s yet");
   }
@@ -244,8 +234,7 @@ geometry_msgs::msg::TransformStamped PointToCvTarget::lookup_tf(
     tf_seen_.insert(target + "<-" + source);
     return tf;
   } catch (const tf2::TransformException & ex) {
-    // A pair is still coming up until it first resolves; after that a miss is a
-    // point where the robot's latest-TF path would have been used.
+    // Until a pair first resolves it is only coming up, not a miss.
     if (tf_seen_.count(target + "<-" + source)) {
       count_latest_tf_fallback();
       if (latest_tf_fallbacks_ <= 20) {
@@ -308,8 +297,7 @@ void PointToCvTarget::on_lidar_tracks(msg::LidarTrackArray::ConstSharedPtr msg)
 std::optional<lidar::Track> PointToCvTarget::lidar_look(
   const rclcpp::Time & now, const Vector3d & gun)
 {
-  // Newest array whose capture-time TF has arrived; older ones are then moot. Not
-  // lookup_tf: a wait here is normal and must not count as a latest-TF fallback.
+  // Not lookup_tf: a wait here is normal and must not count as a latest-TF fallback.
   for (size_t i = pending_tracks_.size(); i-- > 0; ) {
     const auto & array = *pending_tracks_[i];
     geometry_msgs::msg::TransformStamped tf;
@@ -347,7 +335,6 @@ std::optional<lidar::Track> PointToCvTarget::lidar_look(
     track.position.y += track.velocity.y * age;
     predicted.push_back(track);
   }
-  // Long enough to turn half way round at the idle rate and complete a look.
   return picker_.pick(
     predicted, {gun.x(), gun.y()}, seconds(now), M_PI / idle_rate_rad_s_ + kLidarLookSettleS);
 }
@@ -380,7 +367,7 @@ std::optional<Vector3d> PointToCvTarget::idle_point_now(const rclcpp::Time & now
     track = lidar_look(now, gun->first);
     source = idle_.source(seconds(now), 0.0, hold, track.has_value());
   } else {
-    picker_.pause();  // a hit or the last enemy has the head
+    picker_.pause();
   }
   if (source == IdleLook::Source::Hit || source == IdleLook::Source::Hold) {
     idle_.reset();
@@ -426,7 +413,6 @@ void PointToCvTarget::on_publish_tick()
   std::string out_frame;  // empty means no point was published
   if (target_active_) {
     picker_.reset();
-    // The MCB aims from the relayed state; remember where the enemy was.
     const auto & s = *latest_state_;
     const auto & p = s.center;
     idle_.target_seen(
@@ -449,7 +435,6 @@ void PointToCvTarget::on_publish_tick()
     none_pub_->publish(none);
   }
   if (send_tick_) {
-    // Empty frame means no point was published; otherwise name its output frame.
     std_msgs::msg::Header tick;
     tick.stamp = now;
     tick.frame_id = out_frame;
@@ -457,4 +442,4 @@ void PointToCvTarget::on_publish_tick()
   }
 }
 
-}  // namespace thornbots_pkg
+}

@@ -26,7 +26,6 @@
 namespace thornbots_pkg
 {
 
-// Align navigation to raw aim at the same capture time; never extrapolate raw pose.
 class AimFrames
 {
 public:
@@ -42,5 +41,5 @@ private:
   std::deque<std::pair<int64_t, Eigen::Isometry3d>> pending_;
 };
 
-}  // namespace thornbots_pkg
-#endif  // THORNBOTS_PKG__AIM_FRAMES_HPP_
+}
+#endif

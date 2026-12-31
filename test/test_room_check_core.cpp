@@ -114,8 +114,8 @@ TEST(RoomCheck, StaleCvAllowsTheDecayWindowAndItsClear)
 {
   rc::StaleCV cv;
   cv.detection(1); cv.detection(2);
-  cv.decision(2.2, true); cv.decision(2.4, true);  // refreshes of a parked target
-  cv.decision(2.55, false);  // the clear
+  cv.decision(2.2, true); cv.decision(2.4, true);
+  cv.decision(2.55, false);
   cv.decision(2.7, false); cv.decision(2.725, false);
   EXPECT_EQ(cv.score(4).status, "PASS");
 }
@@ -147,5 +147,5 @@ TEST(RoomCheck, DetectorCadenceNeverAddsTheTwoDecoders)
   EXPECT_EQ(rc::detector_cadence(none, live, 100, 110, 60).status, "PASS");
   EXPECT_EQ(rc::detector_cadence(live, live, 100, 110, 60).status, "FAIL");
   EXPECT_EQ(rc::detector_cadence(none, none, 100, 110, 60).status, "FAIL");
-  EXPECT_EQ(rc::detector_cadence(none, live, 100, 120, 60).status, "FAIL");  // stopped
+  EXPECT_EQ(rc::detector_cadence(none, live, 100, 120, 60).status, "FAIL");
 }

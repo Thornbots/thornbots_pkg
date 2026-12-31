@@ -167,10 +167,8 @@ public:
       subscribe<dji_serial_bridge::msg::ArmorKeypointsArray>(
         declare_parameter("keypoints_topic", std::string("/cv/armor_keypoints")), "YOLO26",
         [this](const auto &) {stale_.detection(wall_now());});
-      // target_manager clears once decayed confidence reaches clear_confidence; 50 ms of slack.
       stale_.limit = positive("confidence_decay_tau_s", 0.60) *
         std::log(1.0 / positive("clear_confidence", 0.40)) + 0.05;
-      // Non-clear sends are active decisions; idle looks show the aiming node still runs.
       subscribe<dji_serial_bridge::msg::TargetState>("/cv/target_state", "CV states",
         [this](const auto & m) {stale_.decision(wall_now(), !m.clear);});
       subscribe<dji_serial_bridge::msg::CVTarget>("/cv/target", "CV idle looks",
@@ -368,7 +366,7 @@ private:
       drifts_["map root"].add(now().seconds(), p.x, p.y, yaw(t.transform.rotation));
       event("map root position", stamp(t.header.stamp), p.x, p.y, yaw(t.transform.rotation));
     } catch (const tf2::TransformException &) {
-      // Missing/short map-root coverage is scored at the end; subsets still run.
+      // Missing coverage is scored at the end.
     }
   }
   void graph(const std::string & file)

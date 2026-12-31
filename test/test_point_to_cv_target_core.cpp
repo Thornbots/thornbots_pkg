@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Unit tests for point_to_cv_target_core.hpp's idle looks. No rclcpp.
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -34,7 +32,7 @@ namespace
   }
   return ::testing::AssertionFailure() << a << " is not close to " << b;
 }
-}  // namespace
+}
 
 TEST(LatencyStat, RunningMean)
 {

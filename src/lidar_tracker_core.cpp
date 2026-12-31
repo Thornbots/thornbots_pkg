@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// ROS-free lidar_tracker core; see lidar_tracker_core.hpp and
-// README.md#lidar_tracker.
-
 #include "thornbots_pkg/lidar_tracker_core.hpp"
 
 #include <algorithm>
@@ -33,8 +30,7 @@ Point predict(const Track & t, double stamp, double coast_s)
   const double dt = std::clamp(stamp - t.stamp, 0.0, coast_s);
   return {t.position.x + t.velocity.x * dt, t.position.y + t.velocity.y * dt};
 }
-// A checked track outlives keep_s until its check does: our blind sector can hide it for
-// the whole look and return, and a new id would be looked at again.
+// A checked track outlives keep_s: found again under a new id, it would be looked at again.
 bool gone(const Track & t, double stamp, double keep_s)
 {
   return stamp - t.last_return > keep_s &&
@@ -47,7 +43,7 @@ void expire_check(Track & t, double stamp)
     t.looking_since = -1;
   }
 }
-}  // namespace
+}
 bool sweep_is_still(
   const std::vector<std::pair<double, double>> & head, double start, double end,
   double max_rate, double max_gap)
@@ -79,7 +75,6 @@ bool Grid::obstacle(Point p, double margin) const
   const double dx = p.x - x, dy = p.y - y;
   const double gx = (std::cos(yaw) * dx + std::sin(yaw) * dy) / resolution;
   const double gy = (-std::sin(yaw) * dx + std::cos(yaw) * dy) / resolution;
-  // Unmapped space is not evidence of a robot.
   if (gx < 0 || gy < 0 || gx >= width || gy >= height) {return true;}
   const int cx = static_cast<int>(gx), cy = static_cast<int>(gy);
   if (cells[cy * width + cx] < 0) {return true;}
@@ -134,7 +129,6 @@ std::vector<Track> Tracker::update(
   std::vector<Candidate> candidates;
   for (const auto & points : clusters) {
     if (points.size() < 2) {continue;}
-    // A wall-length cluster is too wide by its bounds alone; skip the pairwise width.
     const auto [left, right] = std::minmax_element(points.begin(), points.end(),
         [](const Point & a, const Point & b) {return a.x < b.x;});
     const auto [low, high] = std::minmax_element(points.begin(), points.end(),
@@ -153,7 +147,6 @@ std::vector<Track> Tracker::update(
     c.center.y /= points.size();
     candidates.push_back(c);
   }
-  // Fragments of one robot (head and lidar arm split by a gap): keep the largest.
   std::stable_sort(candidates.begin(), candidates.end(),
     [](const Candidate & a, const Candidate & b) {return a.points > b.points;});
   std::vector<Point> kept;
@@ -181,7 +174,7 @@ std::vector<Track> Tracker::update(
       auto & t = tracks_[best];
       const Point predicted = predict(t, stamp, parameters_.coast_s);
       const double dt = stamp - t.stamp;
-      if (dt > parameters_.coast_s) {t.velocity = {};}  // it was held still since
+      if (dt > parameters_.coast_s) {t.velocity = {};}
       t.velocity.x += 0.2 * (center.x - predicted.x) / dt;
       t.velocity.y += 0.2 * (center.y - predicted.y) / dt;
       t.position = {predicted.x + 0.7 * (center.x - predicted.x),
@@ -231,8 +224,7 @@ void Tracker::camera(
       t.looking_since = -1;
       continue;
     }
-    // While a target is assigned, a second enemy in view is not reported, so
-    // only an unassigned view can call a track empty.
+    // While a target is assigned, a second enemy in view is not reported.
     const Point p = predict(t, stamp, parameters_.coast_s);
     const double bearing = std::atan2(p.y - origin.y, p.x - origin.x) - yaw;
     const bool looking = camera_active && !enemy &&
@@ -252,7 +244,7 @@ std::optional<Track> LookPicker::pick(
   constexpr uint32_t kMinHits = 3;  // one or two sweeps can be a localization glitch
   constexpr double kMovingMps = 0.3;
   const double max_range = Parameters{}.look_range;
-  constexpr double kRangeHysteresis = 0.5;  // a look already begun may drift this far out
+  constexpr double kRangeHysteresis = 0.5;  // m
   if (now < last_now_) {reset();}
   const double elapsed = paused_ ? 0.0 : now - last_now_;
   last_now_ = now;
@@ -281,7 +273,6 @@ std::optional<Track> LookPicker::pick(
     if (t.label == Label::CheckedEmpty || t.hits < kMinHits ||
       range > max_range + (begun ? kRangeHysteresis : 0.0) ||
       (begun && now <= look->second.skip_until)) {continue;}
-    // Any speed above the gate, approaching included, beats standing still.
     const bool moving = std::hypot(t.velocity.x, t.velocity.y) >= kMovingMps;
     const std::pair<int, double> rank{t.label == Label::Enemy ? 0 : moving ? 1 : 2, range};
     if (!best || rank < best_rank) {best = &t; best_rank = rank;}
@@ -295,4 +286,4 @@ std::optional<Track> LookPicker::pick(
   looks_[best->id].last = now;
   return *best;
 }
-}  // namespace thornbots_pkg::lidar
+}

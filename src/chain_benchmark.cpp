@@ -12,11 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Replays detections into target_selector -> target_tracker -> target_manager
-// and prints callback time, latency, drops and CPU as one table. Runs the
-// installed nodes unmodified on a ROS domain of its own, so nothing it sends can
-// reach a robot's relay. See README.md, "Chain benchmark".
-
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/prctl.h>
@@ -139,16 +134,14 @@ int64_t system_ns()
 
 struct Event
 {
-  int64_t at;  // when the message was received, ns
+  int64_t at;  // ns
   std::variant<PanelDetectionArray, RefSysStatus, TFMessage> msg;
 };
 struct Input
 {
-  std::vector<Event> events;  // in time order
+  std::vector<Event> events;
   TFMessage statics;
 };
-
-// ---- Input -----------------------------------------------------------------
 
 void add_robot(
   PanelDetectionArray & frame, double cx, double cy, double yaw, float confidence, int class_id)
@@ -157,7 +150,7 @@ void add_robot(
   for (int k = 0; k < 4; ++k) {
     const double a = yaw + k * M_PI / 2, nx = std::cos(a), ny = std::sin(a);
     const double x = cx + radius * nx, y = cy + radius * ny;
-    if (-(nx * x + ny * y) < 0.4 * std::hypot(x, y)) {continue;}  // faces away from the camera
+    if (-(nx * x + ny * y) < 0.4 * std::hypot(x, y)) {continue;}
     PanelDetection d;
     d.header = frame.header;
     d.center.x = x; d.center.y = y;
@@ -177,11 +170,9 @@ void add_robot(
   }
 }
 
-// Two enemy robots at 60 Hz, one weaving and spinning, with 100 Hz camera TF and
-// 10 Hz referee data. No noise and no randomness: every run gets the same messages.
 Input synthesize(double seconds)
 {
-  // Frames arrive 60 ms after capture, sim's cv_target_emulator publish_latency_s.
+  // ns; frame_age matches sim's publish_latency_s
   const int64_t frame_age = 60000000, tf_age = 5000000, epoch = 1000000000;
   Input in;
   auto stamp = [](int64_t t) {
@@ -283,7 +274,6 @@ Input load(const std::string & path)
   return in;
 }
 
-// Checks the input and describes it: frames, rate, span.
 std::string describe(const Input & in, size_t & frames)
 {
   frames = 0;
@@ -303,8 +293,6 @@ std::string describe(const Input & in, size_t & frames)
   return std::to_string(frames) + " frames at " + number((frames - 1) / span, 1) + " Hz over " +
          number(span, 1) + " s";
 }
-
-// ---- Measured processes ----------------------------------------------------
 
 class Child
 {
@@ -350,7 +338,7 @@ public:
     if (pid_ > 0 && waitpid(pid_, nullptr, WNOHANG) == pid_) {pid_ = -1;}
     return pid_ > 0;
   }
-  // SIGINT makes the node leave spin() and write its trace.
+  // SIGINT, so the node leaves spin() and writes its trace.
   void stop()
   {
     if (!running()) {return;}
@@ -371,7 +359,7 @@ public:
 
   const std::string name;
   const fs::path trace;
-  double peak_cpu = 0;  // fraction of one core, highest 1 s window
+  double peak_cpu = 0;  // fraction of one core
 
 private:
   pid_t pid_ = -1;
@@ -388,15 +376,13 @@ struct MachineCpu
     in >> cpu;
     MachineCpu out;
     double v = 0;
-    for (int i = 0; i < 8 && in >> v; ++i) {  // user .. steal
+    for (int i = 0; i < 8 && in >> v; ++i) {
       out.total += v;
       if (i != 3 && i != 4) {out.busy += v;}  // idle, iowait
     }
     return out;
   }
 };
-
-// ---- Harness ---------------------------------------------------------------
 
 class Bench : public rclcpp::Node
 {
@@ -412,7 +398,6 @@ public:
     managed_sub_ = observe(kManaged, managed_);
   }
 
-  // Empty frames until every hop has answered or matched; they leave no track behind.
   void warm_up(std::vector<std::unique_ptr<Child>> & nodes, const TFMessage & statics)
   {
     tf_static_->publish(statics);
@@ -434,7 +419,7 @@ public:
       }
       std::this_thread::sleep_for(16ms);
     }
-    std::this_thread::sleep_for(300ms);  // the last empty frame clears the chain
+    std::this_thread::sleep_for(300ms);
     const std::lock_guard<std::mutex> lock(mutex_);
     tracked_.clear();
     managed_.clear();
@@ -471,11 +456,10 @@ public:
         ref_sys_->publish(ref);
       }
     }
-    std::this_thread::sleep_for(1s);  // backlog: at most 10 queued frames per hop
+    std::this_thread::sleep_for(1s);
     check(nodes);
   }
 
-  // Header stamp to the first publish reflecting it, ms, for the replayed frames.
   std::vector<double> latencies(bool managed)
   {
     const std::lock_guard<std::mutex> lock(mutex_);
@@ -491,7 +475,7 @@ public:
   double worst_late_ms = 0;
 
 private:
-  using Outputs = std::map<int64_t, int64_t>;  // input_stamp -> first publish time, ns
+  using Outputs = std::map<int64_t, int64_t>;  // ns
 
   rclcpp::Subscription<TargetState>::SharedPtr observe(const char * topic, Outputs & out)
   {
@@ -519,7 +503,6 @@ private:
   rclcpp::Subscription<TargetState>::SharedPtr tracked_sub_, managed_sub_;
 };
 
-// Runs a function on a thread; stops and joins it even when the run throws.
 class Background
 {
 public:
@@ -535,8 +518,8 @@ private:
 
 struct Trace
 {
-  std::map<std::string, std::vector<double>> calls;  // callback -> durations, ms
-  std::map<std::string, size_t> publishes;           // topic -> messages
+  std::map<std::string, std::vector<double>> calls;  // ms
+  std::map<std::string, size_t> publishes;
 };
 
 Trace read_trace(const Child & node, int64_t since)
@@ -587,7 +570,6 @@ int run(const Options & o)
     return 0;
   }
 
-  // Same DDS profiles as auto.launch.py with remote DDS off: loopback only.
   const auto prefix = ament_index_cpp::get_package_prefix("thornbots_pkg");
   const std::string config = prefix + "/share/thornbots_pkg/config/";
   setenv("ROS_DOMAIN_ID", std::to_string(o.domain).c_str(), 1);
@@ -700,7 +682,7 @@ int run(const Options & o)
   fs::remove_all(scratch);
   return 0;
 }
-}  // namespace
+}
 
 int main(int argc, char ** argv)
 {

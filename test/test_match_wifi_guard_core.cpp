@@ -50,7 +50,6 @@ TEST(MatchWifiGuard, AtomicFixedRequestAndMissingDirectory) {
   EXPECT_EQ(contents, "MATCH_BATTLE_WIFI_OFF\n");
   EXPECT_EQ(std::distance(std::filesystem::directory_iterator(root),
     std::filesystem::directory_iterator()), 1);
-  // Failed rename must remove the temporary file as well.
   EXPECT_FALSE(thornbots_pkg::write_wifi_off_request(root.string(), error));
   EXPECT_EQ(std::distance(std::filesystem::directory_iterator(root),
     std::filesystem::directory_iterator()), 1);

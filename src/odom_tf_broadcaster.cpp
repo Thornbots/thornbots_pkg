@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Raw odom owns root; localization owns only the upstream navigation correction.
-// See README.md, pose_translator, for the frame tree and heading-fixed base.
-
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -104,7 +101,7 @@ private:
   std::string aim_frame_, navigation_frame_, base_frame_;
 };
 
-}  // namespace thornbots_pkg
+}
 
 int main(int argc, char ** argv)
 {

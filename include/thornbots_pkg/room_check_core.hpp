@@ -34,7 +34,6 @@ inline Result verdict(const std::string & name, bool pass, const std::string & d
 {
   return {name, pass ? "PASS" : "FAIL", detail};
 }
-// Reported as INFO with its outcome in the detail; never fails the run.
 inline Result diagnostic(Result r)
 {
   r.detail = r.status + " (diagnostic only): " + r.detail;
@@ -174,7 +173,7 @@ struct StaleCV
 {
   size_t detections = 0, active_before = 0, decisions_after = 0, violations = 0;
   double last_detection = -1, max_delay = 0;
-  double limit = 0.6;  // how long the manager may keep a target after the last detection
+  double limit = 0.6;  // s
   void detection(double wall) {++detections; last_detection = wall;}
   void decision(double wall, bool active)
   {
@@ -195,7 +194,6 @@ struct StaleCV
       number(max_delay) + " s" + (exercised ? "" : "; NOT EXERCISED (need target, then stop YOLO)"));
   }
 };
-// One decoder runs at a time; two delivering is a fault, never a combined rate.
 inline Result detector_cadence(const Stream & boxes, const Stream & keypoints,
   double start, double end, double expected)
 {
@@ -206,7 +204,6 @@ inline Result detector_cadence(const Stream & boxes, const Stream & keypoints,
   }
   return (keypoints.count ? keypoints : boxes).cadence(name, start, end, expected, 0.2, 0.2);
 }
-// Lower nearest-rank percentile, q in [0, 1]; 0 when there are no samples.
 inline double percentile(const std::vector<double> & sorted, double q)
 {
   return sorted.empty() ? 0 : sorted[static_cast<size_t>(q * (sorted.size() - 1))];
@@ -230,5 +227,5 @@ inline bool drop_report(const std::string & text)
   return lower.find("drop") != std::string::npos || lower.find("skip") != std::string::npos ||
          lower.find("mismatch") != std::string::npos || lower.find("not publishing") != std::string::npos;
 }
-}  // namespace thornbots_pkg::room_check
-#endif  // THORNBOTS_PKG__ROOM_CHECK_CORE_HPP_
+}
+#endif
