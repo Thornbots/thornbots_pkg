@@ -146,7 +146,7 @@ struct Input
 void add_robot(
   PanelDetectionArray & frame, double cx, double cy, double yaw, float confidence, int class_id)
 {
-  const double radius = 0.27, half_width = 0.0675, half_height = 0.0275;
+  const double radius = 0.27, half_width = 0.054655, half_height = 0.041795;
   for (int k = 0; k < 4; ++k) {
     const double a = yaw + k * M_PI / 2, nx = std::cos(a), ny = std::sin(a);
     const double x = cx + radius * nx, y = cy + radius * ny;
