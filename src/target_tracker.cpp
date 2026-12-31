@@ -73,7 +73,7 @@ public:
     params_.ekf.q_jerk = declare_parameter("process_noise_jerk", 3.0);
     params_.ekf.accel_tau_s = declare_parameter("accel_time_constant_s", 1.0);
     single_panel_yaw_std_ = declare_parameter("single_panel_yaw_std", 0.3);  // rad
-    declare_parameter("use_measured_normal", false);
+    declare_parameter("use_measured_normal", true);
     normal_yaw_std_floor_ = declare_parameter("normal_yaw_std_floor", 0.05);  // rad
     normal_gate_nis_ = declare_parameter("normal_gate_nis", 10.83);  // chi-square(1), 99.9%
     params_.ekf.q_yaw_accel = declare_parameter(

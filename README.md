@@ -26,14 +26,14 @@ python3 -m pytest test/test_operator_workflow.py                  # from this pa
 
 ### Measured plate normals
 
-`target_tracker` ignores `roi_depth_node`'s plate normals unless `use_measured_normal` is true. It stays off
-until [PLATE-yaw](../docs/ROBOT_TESTS.md#lidar-and-camera) measures the panel and its corner noise: in sim,
-normals help only while the noise is at most 2 px, with the depth node's default `normal_yaw_px_std`. To
-turn them on, add the argument to the line in
-`/etc/thornbots/launch.env`, keeping any arguments already there, and restart:
+`target_tracker` fuses `roi_depth_node`'s plate normals into yaw while `use_measured_normal` is true, the
+default. In sim, with the old panel and the depth node's default `normal_yaw_px_std`, they beat no normals on
+turned plates at 1 to 3 px of corner noise; at 3 px moving targets are about 0.035 rad worse at p95 than without
+them. Turn them off when [PLATE-yaw](../docs/ROBOT_TESTS.md#lidar-and-camera) says so: add the argument to
+the line in `/etc/thornbots/launch.env`, keeping any arguments already there, and restart:
 
 ```bash
-AUTO_LAUNCH_ARGS="use_measured_normal:=true"
+AUTO_LAUNCH_ARGS="use_measured_normal:=false"
 sudo systemctl restart thornbots
 ```
 

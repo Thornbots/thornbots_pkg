@@ -294,8 +294,8 @@ def test_reboot_recovery_setting_reaches_the_relay(arguments, recover):
     assert _executable_parameters('mcb_relay', arguments)['recover_after_reboot'] is recover
 
 
-@pytest.mark.parametrize('arguments,use', [({}, False), ({'use_measured_normal': 'true'}, True)])
-def test_measured_normals_are_off_unless_asked_for(arguments, use):
+@pytest.mark.parametrize('arguments,use', [({}, True), ({'use_measured_normal': 'false'}, False)])
+def test_measured_normals_are_on_unless_turned_off(arguments, use):
     assert _executable_parameters('target_tracker', arguments)['use_measured_normal'] is use
 
 

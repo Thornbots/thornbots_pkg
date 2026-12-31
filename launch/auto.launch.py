@@ -286,9 +286,8 @@ def generate_launch_description():
         'camera_latency_s', default_value='0.0',
         description='How late the camera stamps a frame after capturing it, seconds')
     use_measured_normal_arg = DeclareLaunchArgument(
-        'use_measured_normal', default_value='false', choices=['true', 'false'],
-        description="target_tracker: fuse roi_depth_node's plate normals into yaw. "
-        'Off until the corner noise is measured; see README.md.')
+        'use_measured_normal', default_value='true', choices=['true', 'false'],
+        description="target_tracker: fuse roi_depth_node's plate normals into yaw; see README.md.")
     tf_max_wait_s_arg = DeclareLaunchArgument(
         'tf_max_wait_s', default_value='0.25',
         description='target_tracker: how long a detection waits for the '
