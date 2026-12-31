@@ -80,7 +80,7 @@ struct YawMeasurement
   double gate_nis = 10.83;
 };
 
-enum class NormalResult { None, Accepted, Rejected };
+enum class NormalResult { None, Accepted, Rejected, Ambiguous };
 
 class ArmorEKF
 {
@@ -102,6 +102,9 @@ public:
     double facing_std = 0.0, const std::optional<YawMeasurement> & normal = std::nullopt);
   void update_facing(const Vector3d & camera_pos, double std);
   bool update_yaw(const YawMeasurement & m);
+  // Skips the normal while its mirror about the line of sight (IPPE's other pose) also fits.
+  NormalResult update_normal(
+    const YawMeasurement & m, const Vector3d & panel_pos, const Vector3d & camera_pos);
   double yaw_innovation(const YawMeasurement & m);
   void update(const Vector3d & panel_pos, const Matrix3d & pos_var);
   double nis(const Vector3d & panel_pos, const Matrix3d & pos_var) const;

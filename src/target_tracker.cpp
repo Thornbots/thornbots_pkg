@@ -273,11 +273,11 @@ private:
 
   void log_tf_waits()
   {
-    if (normals_accepted_ + normals_rejected_ > 0) {
+    if (normals_accepted_ + normals_rejected_ + normals_ambiguous_ > 0) {
       RCLCPP_INFO(
-        get_logger(), "measured normals: %d accepted, %d rejected by normal_gate_nis",
-        normals_accepted_, normals_rejected_);
-      normals_accepted_ = normals_rejected_ = 0;
+        get_logger(), "measured normals: %d accepted, %d rejected by normal_gate_nis, "
+        "%d skipped as mirror-ambiguous", normals_accepted_, normals_rejected_, normals_ambiguous_);
+      normals_accepted_ = normals_rejected_ = normals_ambiguous_ = 0;
     }
     if (tf_waits_.empty() && tf_drops_ == 0) {
       return;
@@ -360,6 +360,7 @@ private:
         const auto seen = tracker_->best().last_normal;
         normals_accepted_ += seen == NormalResult::Accepted;
         normals_rejected_ += seen == NormalResult::Rejected;
+        normals_ambiguous_ += seen == NormalResult::Ambiguous;
       }
       if (result == StepResult::Reacquire) {
         reset = true;
@@ -463,7 +464,7 @@ private:
   double single_panel_yaw_std_, gate_nis_;
   bool use_measured_normal_;
   double normal_yaw_std_floor_, normal_gate_nis_;
-  int normals_accepted_ = 0, normals_rejected_ = 0;
+  int normals_accepted_ = 0, normals_rejected_ = 0, normals_ambiguous_ = 0;
   int max_outliers_;
   bool log_innovations_;
   TrackerParams params_;

@@ -254,19 +254,31 @@ StepResult ArmorEKF::step(
   }
   n_outliers = 0;
   update(panel_pos, pos_var);
-  // Near head-on PnP yaw is weak: then a lone panel's facing prior beats its normal.
-  if (normal && !(facing_std > 0.0 && normal->std >= facing_std)) {
-    const bool ok = update_yaw(*normal);
-    last_normal = ok ? NormalResult::Accepted : NormalResult::Rejected;
-    n_normal_rejected += !ok;
-    if (ok) {
-      return StepResult::Update;
-    }
+  if (normal) {
+    last_normal = update_normal(*normal, panel_pos, camera_pos);
+    n_normal_rejected += last_normal == NormalResult::Rejected;
   }
   if (facing_std > 0.0) {
     update_facing(camera_pos, facing_std);
   }
   return StepResult::Update;
+}
+
+NormalResult ArmorEKF::update_normal(
+  const YawMeasurement & m, const Vector3d & panel_pos, const Vector3d & camera_pos)
+{
+  const double bearing = std::atan2(camera_pos.y() - panel_pos.y(), camera_pos.x() - panel_pos.x());
+  yaw_innovation({2.0 * bearing - m.yaw, m.std, m.gate_nis});
+  const bool mirror_fits = last_yaw_nis <= m.gate_nis;
+  yaw_innovation(m);
+  if (last_yaw_nis > m.gate_nis) {
+    return NormalResult::Rejected;
+  }
+  if (mirror_fits) {
+    return NormalResult::Ambiguous;
+  }
+  update_yaw(m);
+  return NormalResult::Accepted;
 }
 
 double ArmorEKF::yaw_innovation(const YawMeasurement & m)

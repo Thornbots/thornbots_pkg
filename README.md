@@ -150,6 +150,8 @@ fires. `red_start_*`/`blue_start_*` feed every node and are unsurveyed: set meas
 - Don't raise `BACK_FACING_COS` to 0: edge-on panels mis-assign.
 - `panel_group_radius_m` > 0.4: panels are 0.38 m apart, so one robot splits.
 - Use `PanelDetection.normal` for tilt; `corners` share one depth.
+- Use a normal only when its mirror about the line of sight fails `normal_gate_nis`: `roi_depth_node`
+  publishes IPPE's lower-error pose, which is the mirror about half the time.
 - `mcb_relay` `max_std_m` ≥ 0.12 m for the EKF fallback, or parked fixes block.
 - `dead_odom_std` 0 (fixes didn't recover); `/odom` covariance non-zero (EKF weighting).
 - `robot_state_publisher` faster than POSE, or rf2o reads head motion as chassis motion.
