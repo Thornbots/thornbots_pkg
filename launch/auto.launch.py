@@ -116,13 +116,11 @@ def generate_launch_description():
     dds_transport_arg = DeclareLaunchArgument(
         'dds_transport', default_value='default',
         choices=['default', 'udp_only'],
-        description='default: nodes use the container DDS profile (shared '
-        'memory + UDP), except the small high-level publishers, which are '
-        'pinned to UDP so a shell on the robot can see them -- a node on '
-        'shared memory is nearly invisible to tooling on the same machine. '
-        'udp_only: every node this file launches goes UDP, at the cost of '
-        "the intra-host fast path. Does not reach sentry_localization's "
-        'nodes or the camera launch, which keep the container default.'
+        description='default: mcb_relay, waypoint_nav, nav2_planner_host, '
+        'target_selector, sllidar_node and lidar_self_filter use the profile '
+        'remote_dds picks (shared memory + UDP); every other node this file '
+        'starts itself is always UDP only. udp_only: those six go UDP only '
+        "too. Never reaches sentry_localization's nodes or the camera launch."
     )
 
     remote_dds_arg = DeclareLaunchArgument(
@@ -278,8 +276,8 @@ def generate_launch_description():
     )
     target_state_topic_arg = DeclareLaunchArgument(
         'target_state_topic', default_value='/cv/target_state',
-        description='TargetState topic published by target_tracker, '
-        'relayed to the MCB by mcb_relay and read by point_to_cv_target.'
+        description='TargetState topic published by target_tracker and read '
+        'by mcb_relay, point_to_cv_target and lidar_tracker.'
     )
     pose_latency_s_arg = DeclareLaunchArgument(
         'pose_latency_s', default_value='0.01',
