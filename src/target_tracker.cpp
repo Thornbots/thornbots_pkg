@@ -73,7 +73,7 @@ public:
     params_.ekf.q_jerk = declare_parameter("process_noise_jerk", 3.0);
     params_.ekf.accel_tau_s = declare_parameter("accel_time_constant_s", 1.0);
     single_panel_yaw_std_ = declare_parameter("single_panel_yaw_std", 0.3);  // rad
-    use_measured_normal_ = declare_parameter("use_measured_normal", true);
+    declare_parameter("use_measured_normal", false);
     normal_yaw_std_floor_ = declare_parameter("normal_yaw_std_floor", 0.05);  // rad
     normal_gate_nis_ = declare_parameter("normal_gate_nis", 10.83);  // chi-square(1), 99.9%
     params_.ekf.q_yaw_accel = declare_parameter(
@@ -300,7 +300,7 @@ private:
   std::optional<YawMeasurement> measured_normal(
     const dji_serial_bridge::msg::PanelDetection & det, const Eigen::Matrix3d & rot) const
   {
-    if (!use_measured_normal_ || !det.has_normal || !std::isfinite(det.normal_yaw_std)) {
+    if (!get_parameter("use_measured_normal").as_bool() || !det.has_normal || !std::isfinite(det.normal_yaw_std)) {
       return std::nullopt;
     }
     const Vector3d n = rot * Vector3d(det.normal.x, det.normal.y, det.normal.z);
@@ -462,7 +462,6 @@ private:
   std::optional<rclcpp::Time> detection_stamp_;
   double meas_noise_base_m_, meas_noise_range_coeff_, meas_noise_lateral_m_;
   double single_panel_yaw_std_, gate_nis_;
-  bool use_measured_normal_;
   double normal_yaw_std_floor_, normal_gate_nis_;
   int normals_accepted_ = 0, normals_rejected_ = 0, normals_ambiguous_ = 0;
   int max_outliers_;

@@ -492,6 +492,30 @@ LoneRun lone_turned_panel(double turn, double facing_std, bool normals, bool yaw
   return {std::abs(wrap(ekf.state[YAW] - yaw)), ekf.last_normal};
 }
 
+// Each reading is the true normal or, where mirrored(step) is true, its mirror about the line
+// of sight.
+LoneRun lone_panel_with_mirrors(
+  double turn, double start_yaw_offset, const std::function<bool(int, std::mt19937 &)> & mirrored)
+{
+  const double yaw = M_PI + turn;
+  const Vector3d panel = true_panels(Vector3d(3.0, 0.0, 0.3), yaw)[0].first;
+  const double bearing = std::atan2(CAMERA.y() - panel.y(), CAMERA.x() - panel.x());
+  const double mirror = 2.0 * bearing - yaw;
+  std::mt19937 rng(0), yaw_rng(1), pick_rng(2);
+  std::normal_distribution<double> yaw_n(0.0, 0.05);
+  tp::ArmorEKF ekf(panel, CAMERA, 0.0, iso(0.05 * 0.05), ekf_params(RX));
+  const double start = yaw + start_yaw_offset;
+  ekf.state[YAW] = start;
+  ekf.state.segment<3>(POS) = panel - RX * Vector3d(std::cos(start), std::sin(start), 0.0);
+  ekf.P(YAW, YAW) = 0.05 * 0.05;
+  for (int i = 1; i < static_cast<int>(10.0 / DT); ++i) {
+    const double read = (mirrored(i, pick_rng) ? mirror : yaw) + yaw_n(yaw_rng);
+    ekf.step(panel + noise(rng, 0.01), CAMERA, i * DT, iso(0.05 * 0.05), 16.3, 3, 0.3,
+      tp::YawMeasurement{read, 0.05});
+  }
+  return {std::abs(wrap(ekf.state[YAW] - yaw)), ekf.last_normal};
+}
+
 }
 
 TEST(ArmorTracker, LonePanelFusesAnUnambiguousNormalWithTheFacingPrior)
@@ -513,6 +537,29 @@ TEST(ArmorTracker, FreshLonePanelCannotTellATurnFromItsMirror)
   const auto r = lone_turned_panel(40.0 * M_PI / 180.0, 0.3, true, false);
   EXPECT_NE(r.last, tp::NormalResult::Accepted);
   EXPECT_GT(r.yaw_err, 0.5);
+}
+
+TEST(ArmorTracker, LockedLonePanelRejectsAMirroredReading)
+{
+  const int last_step = static_cast<int>(10.0 / DT) - 1;
+  const auto r = lone_panel_with_mirrors(
+    40.0 * M_PI / 180.0, 0.0, [&](int i, std::mt19937 &) {return i == last_step;});
+  EXPECT_EQ(r.last, tp::NormalResult::Rejected);
+  EXPECT_LT(r.yaw_err, 0.05);
+}
+
+// Known gaps, as IPPE picks the mirror about half the time: one excursion past the gate
+// rejects both readings and the facing prior then holds the lone panel head-on, and a track
+// that starts on the mirror is never pulled back.
+TEST(ArmorTracker, LonePanelLosesItsTurnWhenHalfTheReadingsAreMirrored)
+{
+  const double turn = 40.0 * M_PI / 180.0;
+  const auto coin = [](int, std::mt19937 & g) {return std::bernoulli_distribution(0.5)(g);};
+  EXPECT_GT(lone_panel_with_mirrors(turn, 0.0, coin).yaw_err, 0.5);
+  const double yaw = M_PI + turn;
+  const Vector3d panel = true_panels(Vector3d(3.0, 0.0, 0.3), yaw)[0].first;
+  const double bearing = std::atan2(CAMERA.y() - panel.y(), CAMERA.x() - panel.x());
+  EXPECT_GT(lone_panel_with_mirrors(turn, wrap(2.0 * bearing - 2.0 * yaw), coin).yaw_err, 0.5);
 }
 
 TEST(ArmorTracker, NormalIsUsedOnlyWhenItsLineOfSightMirrorFailsTheGate)

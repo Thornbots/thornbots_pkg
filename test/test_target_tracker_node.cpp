@@ -176,6 +176,14 @@ TEST_F(TrackerRosTest, FirstCaptureAssignsWithoutConvergenceAndKeepsTrueStamps)
   EXPECT_EQ(managed.back().detection_stamp, raw.back().detection_stamp);
 }
 
+TEST_F(TrackerRosTest, MeasuredNormalsAreOffByDefaultAndSwitchWhileRunning)
+{
+  EXPECT_FALSE(tracker->get_parameter("use_measured_normal").as_bool());
+  EXPECT_TRUE(tracker->set_parameter({"use_measured_normal", true}).successful);
+  EXPECT_TRUE(tracker->get_parameter("use_measured_normal").as_bool());
+  EXPECT_FALSE(tracker->set_parameter({"use_measured_normal", 1.0}).successful);
+}
+
 TEST_F(TrackerRosTest, AcceptedPanelMaximumDecaysFromCaptureAndOutlierCannotRefresh)
 {
   set_time(10100000000LL);

@@ -24,6 +24,21 @@ python3 -m pytest test/test_operator_workflow.py                  # from this pa
 - The MCB follows NAV_GOALs only with the remote's right switch up. `nav_route:=square` drives the
   [test square](../nav_pkg/README.md#square-test-route).
 
+### Measured plate normals
+
+`target_tracker` ignores `roi_depth_node`'s plate normals unless `use_measured_normal` is true. It stays off
+until [PLATE-yaw](../docs/ROBOT_TESTS.md#lidar-and-camera) measures the panel and its corner noise: in sim,
+normals help only while the noise is at most 2 px, with the depth node's default `normal_yaw_px_std`. To
+turn them on, add the argument to the line in
+`/etc/thornbots/launch.env`, keeping any arguments already there, and restart:
+
+```bash
+AUTO_LAUNCH_ARGS="use_measured_normal:=true"
+sudo systemctl restart thornbots
+```
+
+`ros2 param set /target_tracker use_measured_normal false` switches it at once, until the next restart.
+
 ### Detection producer
 
 Run exactly one `/cv/panel_detections` publisher. `external` (default) starts none: the boot service runs
