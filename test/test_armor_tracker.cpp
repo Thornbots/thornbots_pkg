@@ -802,7 +802,8 @@ TEST(ArmorTracker, MeasuredNormalsLockSpinAndYawFaster)
     EXPECT_LT(b.lock_s, 2.0) << "seed " << seed;
   }
   EXPECT_LT(lock_with, 0.75 * lock_without);
-  EXPECT_LT(yaw_with, 0.75 * yaw_without);
+  // Near head-on a normal and its mirror both fit, so those are skipped.
+  EXPECT_LT(yaw_with, 0.85 * yaw_without);
   EXPECT_LT(yaw_with, 0.06);
 }
 
