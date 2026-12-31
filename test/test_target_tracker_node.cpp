@@ -103,6 +103,33 @@ protected:
     ASSERT_TRUE(spin_until([&]() {return raw.size() > count;}));
     ASSERT_TRUE(spin_until([&]() {return manager->consumed >= raw.size();}));
   }
+  // A robot spinning at 1 Hz 3 m ahead, seen at 30 Hz for 3 s: the panel facing the camera most,
+  // with its true normal. Returns the tracker's last yaw, wrapped.
+  double spin_track(uint32_t track_id, int64_t start_ns)
+  {
+    constexpr int64_t kFrameNs = 33333333LL;
+    for (int k = 0; k < 90; ++k) {
+      const int64_t ns = start_ns + k * kFrameNs;
+      const double spin = 2.0 * M_PI * k / 30.0;
+      double best = -1.0, yaw = 0.0;
+      for (int i = 0; i < 4; ++i) {
+        const double y = spin + i * M_PI / 2.0;
+        const double px = 3.0 + 0.25 * std::cos(y), py = 0.25 * std::sin(y);
+        const double facing = std::cos(y - std::atan2(-py, -px));
+        if (facing > best) {best = facing; yaw = y;}
+      }
+      auto p = capture(ns, 0.9F);
+      auto & d = p.detections.front();
+      d.robot_track_id = track_id;
+      d.center.x = 3.0 + 0.25 * std::cos(yaw);
+      d.center.y = 0.25 * std::sin(yaw);
+      d.normal.x = std::cos(yaw); d.normal.y = std::sin(yaw);
+      d.has_normal = true; d.normal_yaw_std = 0.05F;
+      set_time(ns);
+      send(p);
+    }
+    return std::remainder(raw.back().yaw, 2.0 * M_PI);
+  }
   rclcpp::executors::SingleThreadedExecutor executor;
   std::shared_ptr<rclcpp::Node> peer, tracker;
   std::shared_ptr<ObservedManager> manager;
@@ -174,6 +201,20 @@ TEST_F(TrackerRosTest, FirstCaptureAssignsWithoutConvergenceAndKeepsTrueStamps)
   EXPECT_EQ(raw.back().detection_stamp, p.header.stamp);
   EXPECT_EQ(managed.back().header, raw.back().header);
   EXPECT_EQ(managed.back().detection_stamp, raw.back().detection_stamp);
+}
+
+TEST_F(TrackerRosTest, MeasuredNormalSwitchChangesTheTrackWhileRunning)
+{
+  EXPECT_TRUE(tracker->get_parameter("use_measured_normal").as_bool());
+  ASSERT_TRUE(tracker->set_parameter({"use_measured_normal", true}).successful);
+  const double on = spin_track(7, 11000000000LL);
+  ASSERT_TRUE(tracker->set_parameter({"use_measured_normal", false}).successful);
+  const double off = spin_track(8, 15000000000LL);
+  ASSERT_TRUE(tracker->set_parameter({"use_measured_normal", true}).successful);
+  const double again = spin_track(9, 19000000000LL);
+  EXPECT_GT(std::abs(std::remainder(on - off, 2.0 * M_PI)), 1e-3);
+  EXPECT_NEAR(std::remainder(again - on, 2.0 * M_PI), 0.0, 1e-5);
+  EXPECT_FALSE(tracker->set_parameter({"use_measured_normal", 1.0}).successful);
 }
 
 TEST_F(TrackerRosTest, AcceptedPanelMaximumDecaysFromCaptureAndOutlierCannotRefresh)

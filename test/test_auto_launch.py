@@ -294,6 +294,11 @@ def test_reboot_recovery_setting_reaches_the_relay(arguments, recover):
     assert _executable_parameters('mcb_relay', arguments)['recover_after_reboot'] is recover
 
 
+@pytest.mark.parametrize('arguments,use', [({}, True), ({'use_measured_normal': 'false'}, False)])
+def test_measured_normals_are_on_unless_turned_off(arguments, use):
+    assert _executable_parameters('target_tracker', arguments)['use_measured_normal'] is use
+
+
 @pytest.mark.parametrize('arguments,std', [({}, 0.0), ({'dead_odom_std': '10'}, 10.0)])
 def test_dead_pod_setting_reaches_the_translator_as_a_float(arguments, std):
     value = _executable_parameters('pose_translator', arguments)['dead_odom_std']

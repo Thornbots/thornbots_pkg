@@ -285,6 +285,9 @@ def generate_launch_description():
     camera_latency_s_arg = DeclareLaunchArgument(
         'camera_latency_s', default_value='0.0',
         description='How late the camera stamps a frame after capturing it, seconds')
+    use_measured_normal_arg = DeclareLaunchArgument(
+        'use_measured_normal', default_value='true', choices=['true', 'false'],
+        description="target_tracker: fuse roi_depth_node's plate normals into yaw; see README.md.")
     tf_max_wait_s_arg = DeclareLaunchArgument(
         'tf_max_wait_s', default_value='0.25',
         description='target_tracker: how long a detection waits for the '
@@ -507,6 +510,8 @@ def generate_launch_description():
             'tf_max_wait_s': ParameterValue(
                 LaunchConfiguration('tf_max_wait_s'), value_type=float
             ),
+            'use_measured_normal': ParameterValue(
+                LaunchConfiguration('use_measured_normal'), value_type=bool),
         }],
         additional_env=udp_env,
         **respawn,
@@ -832,7 +837,7 @@ def generate_launch_description():
                               'saved-map cell are obstacle, not robot, metres.'),
         DeclareLaunchArgument('confidence_decay_tau_s', default_value='0.60',
                               description='Shared tracker/manager capture-confidence decay.'),
-        tf_max_wait_s_arg, pose_latency_s_arg, camera_latency_s_arg,
+        tf_max_wait_s_arg, use_measured_normal_arg, pose_latency_s_arg, camera_latency_s_arg,
         dji_serial_bridge_node, pose_translator_node, match_wifi_guard_node,
         GroupAction(condition=UnlessCondition(LaunchConfiguration('operator_inputs_only')),
                     actions=[

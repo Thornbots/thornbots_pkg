@@ -24,6 +24,21 @@ python3 -m pytest test/test_operator_workflow.py                  # from this pa
 - The MCB follows NAV_GOALs only with the remote's right switch up. `nav_route:=square` drives the
   [test square](../nav_pkg/README.md#square-test-route).
 
+### Measured plate normals
+
+`target_tracker` fuses `roi_depth_node`'s plate normals into yaw while `use_measured_normal` is true, the
+default. In sim, with the old panel and the depth node's default `normal_yaw_px_std`, they beat no normals on
+turned plates at 1 to 3 px of corner noise; at 3 px moving targets are about 0.035 rad worse at p95 than without
+them. Turn them off when [PLATE-yaw](../docs/ROBOT_TESTS.md#lidar-and-camera) says so: add the argument to
+the line in `/etc/thornbots/launch.env`, keeping any arguments already there, and restart:
+
+```bash
+AUTO_LAUNCH_ARGS="use_measured_normal:=false"
+sudo systemctl restart thornbots
+```
+
+`ros2 param set /target_tracker use_measured_normal false` switches it at once, until the next restart.
+
 ### Detection producer
 
 Run exactly one `/cv/panel_detections` publisher. `external` (default) starts none: the boot service runs
@@ -150,6 +165,8 @@ fires. `red_start_*`/`blue_start_*` feed every node and are unsurveyed: set meas
 - Don't raise `BACK_FACING_COS` to 0: edge-on panels mis-assign.
 - `panel_group_radius_m` > 0.4: panels are 0.38 m apart, so one robot splits.
 - Use `PanelDetection.normal` for tilt; `corners` share one depth.
+- Use a normal only when its mirror about the line of sight fails `normal_gate_nis`: `roi_depth_node`
+  publishes IPPE's lower-error pose, which is the mirror about half the time.
 - `mcb_relay` `max_std_m` ≥ 0.12 m for the EKF fallback, or parked fixes block.
 - `dead_odom_std` 0 (fixes didn't recover); `/odom` covariance non-zero (EKF weighting).
 - `robot_state_publisher` faster than POSE, or rf2o reads head motion as chassis motion.
