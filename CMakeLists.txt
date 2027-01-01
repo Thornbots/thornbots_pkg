@@ -188,12 +188,25 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(thornbots_pkg_pytest test TIMEOUT 300
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    ENV "PYTEST_ADDOPTS=-p no:anyio --ignore=test/test_chain_benchmark_ros.py")
+    ENV "PYTEST_ADDOPTS=-p no:anyio --ignore=test/test_chain_benchmark_ros.py --ignore=test/test_full_stack_ros.py")
   # Own ctest: with every retry used it makes 12 chain runs, each bounded near 38 s.
   ament_add_pytest_test(thornbots_pkg_chain_benchmark test/test_chain_benchmark_ros.py TIMEOUT 480
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     ENV "PYTEST_ADDOPTS=-p no:anyio")
   set_tests_properties(thornbots_pkg_chain_benchmark PROPERTIES RUN_SERIAL TRUE)
+
+  # Skips unless FULL_STACK_ENGINE is set: it needs an Orin and the Isaac ROS packages.
+  find_package(rclcpp_components REQUIRED)
+  add_library(full_stack_camera SHARED test/full_stack/camera.cpp)
+  target_compile_features(full_stack_camera PRIVATE cxx_std_17)
+  ament_target_dependencies(full_stack_camera rclcpp rclcpp_components sensor_msgs
+    dji_serial_bridge)
+  rclcpp_components_register_nodes(full_stack_camera "thornbots_pkg::FullStackCamera")
+  install(TARGETS full_stack_camera DESTINATION lib)
+  ament_add_pytest_test(thornbots_pkg_full_stack test/test_full_stack_ros.py TIMEOUT 480
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    ENV "PYTEST_ADDOPTS=-p no:anyio")
+  set_tests_properties(thornbots_pkg_full_stack PROPERTIES RUN_SERIAL TRUE)
 endif()
 
 ament_package()

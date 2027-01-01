@@ -113,6 +113,23 @@ timeout releases a stale target.
 `ros2 run thornbots_pkg chain_benchmark --bag <bag>` (or `--synthetic 20`) replays detections on domain 99.
 Only Orin numbers describe the robot; check the printed prefix. Rerun after a `WARNING`.
 
+## Full-stack frame time
+
+`test/test_full_stack_ros.py` runs the boot service's two launches, with recording, on 60 rendered pictures
+a second. No picture may drop, and 99% must reach each stage up to `target_tracker` within one frame
+(16.67 ms). Only the camera, lidar and MCB are stand-ins, so real camera delay and the send to the MCB aren't
+timed. The stand-in MCB keeps the [protocol's schedule](../ros2_dji_serial_bridge/UART_PROTOCOL.md#message-types);
+firmware that skips a POSE to send REF_SYS makes the slowest 1% wait about 10 ms longer.
+
+It needs an Orin, a built workspace and a TensorRT engine; elsewhere it skips. Stop the robot's stack first:
+
+```bash
+FULL_STACK_ENGINE=<engine.plan> FULL_STACK_NETWORK=960x544 \
+  colcon test --packages-select thornbots_pkg --ctest-args -R full_stack
+```
+
+`FULL_STACK_MEASURE_S` (60) sets the length and `FULL_STACK_REPORT` a JSON file for the numbers.
+
 ## Nodes
 
 ### pose_translator
