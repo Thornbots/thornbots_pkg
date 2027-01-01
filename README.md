@@ -175,3 +175,7 @@ fires. `red_start_*`/`blue_start_*` feed every node and are unsurveyed: set meas
   are unmeasured, confirm them on the robot.
 - With remote DDS off, no profile lists another machine. No `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`
   (4 participants). New robots go in `config/fastdds_udp_only.xml` and `isaac_ros_common/docker/fastdds_cable.xml`.
+
+## Licence
+
+[GPL 3.0](LICENSE) or later.
