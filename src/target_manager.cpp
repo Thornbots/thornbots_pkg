@@ -32,7 +32,12 @@ TargetManagerNode::TargetManagerNode(const rclcpp::NodeOptions & options)
     static_cast<double>(static_cast<float>(declare_parameter("clear_confidence", 0.40))),
     declare_parameter("drift_tolerance_m", 0.020),
     declare_parameter("drift_horizon_s", 0.200),
-    declare_parameter("refresh_period_s", 0.200)};
+    declare_parameter("refresh_period_s", 0.200),
+    UncertaintyLimits{
+      declare_parameter("max_assign_position_std_m", 0.0),
+      declare_parameter("max_assign_velocity_std_mps", 0.0),
+      declare_parameter("max_assign_yaw_rate_std_rps", 0.0),
+      declare_parameter("uncertainty_clear_ratio", 1.5)}};
   manager_ = std::make_unique<TargetManager>(params);
   odom_frame_ = declare_parameter("odom_frame", std::string("odom"));
   const auto input = declare_parameter("input_topic", std::string("/cv/tracker/target_state"));

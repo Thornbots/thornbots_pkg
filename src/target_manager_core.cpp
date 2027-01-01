@@ -19,6 +19,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "thornbots_pkg/target_confidence.hpp"
 
@@ -38,6 +39,20 @@ bool sane_model(const ManagedModel & m)
   return std::all_of(m.variance.begin(), m.variance.end(), [](double v) {
     return std::isfinite(v) && v >= 0.0;
   });
+}
+
+double uncertainty_ratio(const ManagedModel & m, const UncertaintyLimits & limits)
+{
+  const auto & v = m.variance;
+  double ratio = 0.0;
+  for (const auto & [variance, limit] : {
+      std::pair{std::max({v[0], v[1], v[2]}), limits.position_std_m},
+      std::pair{std::max({v[3], v[4], v[5]}), limits.velocity_std_mps},
+      std::pair{m.yaw_rate_variance, limits.yaw_rate_std_rps}})
+  {
+    if (limit > 0.0) {ratio = std::max(ratio, std::sqrt(variance) / limit);}
+  }
+  return ratio;
 }
 
 namespace
@@ -75,8 +90,10 @@ double model_drift(const ManagedModel & a, const ManagedModel & b, double now_s,
 TargetManager::TargetManager(const ManagerParams & params) : params_(params)
 {
   decay_confidence(0.0, 0.0, params.tau_s);
+  const auto & u = params.uncertainty;
   for (double v : {params.assign_confidence, params.clear_confidence, params.drift_m,
-      params.horizon_s, params.refresh_s})
+      params.horizon_s, params.refresh_s, u.position_std_m, u.velocity_std_mps,
+      u.yaw_rate_std_rps, u.clear_ratio})
   {
     if (!std::isfinite(v)) {throw std::invalid_argument("manager parameters must be finite");}
   }
@@ -84,6 +101,9 @@ TargetManager::TargetManager(const ManagerParams & params) : params_(params)
     params.assign_confidence > 1.0 || params.drift_m <= 0.0 || params.horizon_s < 0.0 ||
     params.refresh_s <= 0.0)
   {throw std::invalid_argument("invalid target manager thresholds or periods");}
+  if (u.position_std_m < 0.0 || u.velocity_std_mps < 0.0 || u.yaw_rate_std_rps < 0.0 ||
+    u.clear_ratio < 1.0)
+  {throw std::invalid_argument("invalid target manager uncertainty limits");}
 }
 
 TargetEvent TargetManager::clear()
@@ -120,9 +140,11 @@ TargetEvent TargetManager::evaluate(double now_s)
     return clear();
   }
   const double confidence = decay_confidence(m.confidence, now_s - m.state_s, params_.tau_s);
+  const double spread = uncertainty_ratio(m, params_.uncertainty);
+  const bool qualifies = confidence >= params_.assign_confidence && spread <= 1.0;
   const bool replacement = held_ && (m.track_id != held_->track_id || m.reset);
-  if (confidence <= params_.clear_confidence ||
-    (replacement && confidence < params_.assign_confidence)) {return clear();}
+  if (confidence <= params_.clear_confidence || spread > params_.uncertainty.clear_ratio ||
+    (replacement && !qualifies)) {return clear();}
   // A same-id filter reset must reset the MCB's planner too.
   if (replacement && m.reset && held_->track_id == m.track_id) {
     clear();
@@ -130,7 +152,7 @@ TargetEvent TargetManager::evaluate(double now_s)
   }
   TargetEvent event = TargetEvent::None;
   if (!held_ || replacement) {
-    if (confidence >= params_.assign_confidence) {event = TargetEvent::Assign;}
+    if (qualifies) {event = TargetEvent::Assign;}
   } else if (model_drift(*held_, m, now_s, params_.horizon_s) > params_.drift_m) {
     event = TargetEvent::Update;
   } else if (now_s - last_sent_s_ >= params_.refresh_s && m.detection_s > held_->detection_s) {

@@ -33,6 +33,13 @@ from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
+UNCERTAINTY_LIMITS = {
+    'max_assign_position_std_m': 'target_manager: largest position std to assign, m; 0 off.',
+    'max_assign_velocity_std_mps': 'target_manager: largest velocity std to assign, m/s; 0 off.',
+    'max_assign_yaw_rate_std_rps': 'target_manager: largest yaw-rate std to assign, rad/s; 0 off.',
+}
+
+
 def _canonical_real_hardware(context):
     on = evaluate_condition_expression(context, [LaunchConfiguration('real_hardware')])
     return [SetLaunchConfiguration('real_hardware', 'true' if on else 'false')]
@@ -516,6 +523,8 @@ def generate_launch_description():
             'odom_frame': LaunchConfiguration('aim_frame'),
             'confidence_decay_tau_s': ParameterValue(
                 LaunchConfiguration('confidence_decay_tau_s'), value_type=float),
+            **{name: ParameterValue(LaunchConfiguration(name), value_type=float)
+               for name in UNCERTAINTY_LIMITS},
         }],
         **respawn,
     )
@@ -823,6 +832,8 @@ def generate_launch_description():
                               'saved-map cell are obstacle, not robot, metres.'),
         DeclareLaunchArgument('confidence_decay_tau_s', default_value='0.60',
                               description='Shared tracker/manager capture-confidence decay.'),
+        *[DeclareLaunchArgument(name, default_value='0.0', description=description)
+          for name, description in UNCERTAINTY_LIMITS.items()],
         tf_max_wait_s_arg, use_measured_normal_arg, pose_latency_s_arg, camera_latency_s_arg,
         dji_serial_bridge_node, pose_translator_node, match_wifi_guard_node,
         GroupAction(condition=UnlessCondition(LaunchConfiguration('operator_inputs_only')),
