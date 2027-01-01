@@ -1,0 +1,7 @@
+usage: operator_workflow check [-h] directory
+
+positional arguments:
+  directory
+
+options:
+  -h, --help  show this help message and exit

@@ -1,0 +1,14 @@
+usage: operator_workflow align [-h] [--team {red,blue}] [--x X] [--y Y] --yaw
+                               YAW
+                               source [launch_args ...]
+
+positional arguments:
+  source
+  launch_args
+
+options:
+  -h, --help         show this help message and exit
+  --team {red,blue}
+  --x X
+  --y Y
+  --yaw YAW

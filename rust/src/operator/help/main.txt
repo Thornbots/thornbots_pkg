@@ -1,0 +1,11 @@
+usage: operator_workflow [-h]
+                         {mapping,save,boot-pose,preflight,align,prepare-room,check,pause,resume,localize,convergence}
+                         ...
+
+Explicit operator mapping, field registration and localization; see README.
+
+positional arguments:
+  {mapping,save,boot-pose,preflight,align,prepare-room,check,pause,resume,localize,convergence}
+
+options:
+  -h, --help            show this help message and exit

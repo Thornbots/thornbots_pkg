@@ -14,11 +14,13 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // LD_PRELOADed: these definitions replace the ros2_tracing tracepoints rclcpp and rcl call.
+// Rust nodes: rcl makes its own calls, thornbots_ros::node makes the callback ones.
 // Rows: call|publish <steady ns> <duration ns> <topic, or "timer <period> ms">
 
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -100,6 +102,9 @@ thread_local int64_t callback_start_ns = 0;
 
 extern "C"
 {
+// From librcl, which every node has loaded.
+const char * rcl_publisher_get_topic_name(const void * publisher);
+
 void ros_trace_rcl_subscription_init(
   const void * handle, const void *, const void *, const char * topic, const size_t)
 {
@@ -122,13 +127,15 @@ void ros_trace_rclcpp_timer_callback_added(const void * handle, const void * cal
 {
   recorder.link(handle, callback);
 }
-void ros_trace_rcl_publisher_init(
-  const void * handle, const void *, const void *, const char * topic, const size_t)
+// thornbots_ros passes the topic or "timer <period> ms"; rclcpp passes a C++ symbol, unused here.
+void ros_trace_rclcpp_callback_register(const void * callback, const char * symbol)
 {
-  recorder.name(handle, topic);
+  if (symbol[0] == '/' || !std::strncmp(symbol, "timer ", 6)) {recorder.name(callback, symbol);}
 }
 void ros_trace_rcl_publish(const void * handle, const void *)
 {
+  // Not at init: rclrs moves the publisher afterwards.
+  if (const char * topic = rcl_publisher_get_topic_name(handle)) {recorder.name(handle, topic);}
   recorder.add({handle, steady_ns(), 0, true});
 }
 void ros_trace_callback_start(const void * callback, const bool)

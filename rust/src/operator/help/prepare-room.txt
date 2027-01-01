@@ -1,0 +1,7 @@
+usage: operator_workflow prepare-room [-h] source
+
+positional arguments:
+  source
+
+options:
+  -h, --help  show this help message and exit

@@ -5,5 +5,8 @@
 - Only `mcb_relay` publishes aim and relocalization to the bridge; only `waypoint_nav` publishes NAV_GOAL.
   Aim planning and firing belong to the MCB.
 - Localization belongs in `sentry_localization`, worlds in `sim`.
-- Runtime nodes are C++ with unit-tested ROS-free cores; Python is for launch and `operator_workflow`.
+- Runtime nodes are Rust (`rust/`) with unit-tested ROS-free cores; Python is for launch and tests. Read
+  [Rust nodes](../ros2_dji_serial_bridge/README.md#rust-nodes) first.
+- Create callbacks in nodes that `chain_benchmark` measures with `node::subscribe` and `node::timer`, or it
+  cannot time them.
 - Read [Constraints](README.md#constraints) before changing a tuning value, stamp or TF lookup.

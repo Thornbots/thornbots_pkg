@@ -1,0 +1,12 @@
+usage: operator_workflow boot-pose [-h] [--sim-time] [--timeout TIMEOUT]
+                                   [--max-age MAX_AGE]
+                                   output
+
+positional arguments:
+  output
+
+options:
+  -h, --help         show this help message and exit
+  --sim-time
+  --timeout TIMEOUT
+  --max-age MAX_AGE

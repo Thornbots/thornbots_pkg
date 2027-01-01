@@ -1,0 +1,12 @@
+usage: operator_workflow resume [-h] [--sim-time] [--timeout TIMEOUT]
+                                [--max-age MAX_AGE]
+                                session
+
+positional arguments:
+  session
+
+options:
+  -h, --help         show this help message and exit
+  --sim-time
+  --timeout TIMEOUT
+  --max-age MAX_AGE
