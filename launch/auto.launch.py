@@ -114,16 +114,6 @@ def generate_launch_description():
         description='Continuous raw MCB odometry frame used by camera tracking and aim.'
     )
 
-    dds_transport_arg = DeclareLaunchArgument(
-        'dds_transport', default_value='default',
-        choices=['default', 'udp_only'],
-        description='default: mcb_relay, waypoint_nav, nav2_planner_host, '
-        'target_selector, sllidar_node and lidar_self_filter use the profile '
-        'remote_dds picks (shared memory + UDP); every other node this file '
-        'starts itself is always UDP only. udp_only: those six go UDP only '
-        "too. Never reaches sentry_localization's nodes or the camera launch."
-    )
-
     remote_dds_arg = DeclareLaunchArgument(
         'remote_dds', default_value=EnvironmentVariable(
             'THORNBOTS_REMOTE_DDS', default_value='false'),
@@ -303,7 +293,7 @@ def generate_launch_description():
     remote_on = IfCondition(PythonExpression(remote))
     remote_off = UnlessCondition(PythonExpression(remote))
     dds_environment = [
-        # rcl lets ROS_LOCALHOST_ONLY=1 override the range, which puts SHM back on pinned nodes.
+        # rcl lets ROS_LOCALHOST_ONLY=1 override the range, which puts shared memory back.
         UnsetEnvironmentVariable('ROS_LOCALHOST_ONLY'),
         UnsetEnvironmentVariable('ROS_AUTOMATIC_DISCOVERY_RANGE', condition=remote_off),
         SetEnvironmentVariable('FASTRTPS_DEFAULT_PROFILES_FILE',
@@ -317,20 +307,14 @@ def generate_launch_description():
             condition=remote_on),
     ]
 
-    # SYSTEM_DEFAULT on pinned nodes, because LOCALHOST would add SHM back.
+    # Every node here: over shared memory a respawned one can stay deaf for good, because running
+    # nodes keep writing to the deleted port file of the process it replaced.
+    # SYSTEM_DEFAULT, because LOCALHOST would add shared memory back.
     udp_profile = PythonExpression([
         "'", os.path.join(pkg_share, 'config', 'fastdds_udp_only'),
         "' + ('' if ", *remote, " else '_local') + '.xml'"])
     udp_env = {'FASTRTPS_DEFAULT_PROFILES_FILE': udp_profile,
                'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SYSTEM_DEFAULT'}
-    # Unpinned nodes get two unused variables instead, so they inherit the environment above.
-    pinned = ["'", LaunchConfiguration('dds_transport'), "' == 'udp_only'"]
-    shm_env = {
-        PythonExpression(["'FASTRTPS_DEFAULT_PROFILES_FILE' if ", *pinned,
-                          " else 'THORNBOTS_DDS_UNPINNED_PROFILE'"]): udp_profile,
-        PythonExpression(["'ROS_AUTOMATIC_DISCOVERY_RANGE' if ", *pinned,
-                          " else 'THORNBOTS_DDS_UNPINNED_RANGE'"]): 'SYSTEM_DEFAULT',
-    }
 
     # Hardware only, so a crash still fails a simulation run. Capped, because each killed node
     # leaves about 0.5 MB in the host's /dev/shm.
@@ -379,7 +363,7 @@ def generate_launch_description():
                      'navigation_frame': navigation_frame}],
         output='screen',
         condition=IfCondition(real_hardware),
-        additional_env=shm_env,
+        additional_env=udp_env,
         **respawn,
     )
 
@@ -407,7 +391,7 @@ def generate_launch_description():
              'planner': LaunchConfiguration('nav_planner'),
              'planning_map_dir': os.path.join(
                  get_package_share_directory('sentry_localization'), 'map')}],
-        additional_env=shm_env,
+        additional_env=udp_env,
         **{**respawn, 'respawn': PythonExpression([
             "'", real_hardware, "'.lower() == 'true' and '",
             LaunchConfiguration('nav_route'), "' == 'pipes'"])},
@@ -425,7 +409,7 @@ def generate_launch_description():
             ' and (', *absolute_navigation, ')'])),
         parameters=[os.path.join(nav_share, 'config', 'nav2.yaml'),
                     {'use_sim_time': use_sim_time}],
-        additional_env=shm_env,
+        additional_env=udp_env,
         **respawn,
     )
 
@@ -488,7 +472,7 @@ def generate_launch_description():
                 LaunchConfiguration('priority_class_bonus'), value_type=float),
             'priority_class_ids':   LaunchConfiguration('priority_class_ids'),
         }],
-        additional_env=shm_env,
+        additional_env=udp_env,
         **respawn,
     )
 
@@ -555,7 +539,7 @@ def generate_launch_description():
             'angle_compensate': True,
             'use_sim_time': use_sim_time,
         }],
-        additional_env=shm_env,
+        additional_env=udp_env,
         respawn=True,
         respawn_delay=2.0,
     )
@@ -572,7 +556,7 @@ def generate_launch_description():
             'blind_angle_end': ParameterValue(
                 LaunchConfiguration('lidar_blind_angle_end'), value_type=float),
         }],
-        additional_env=shm_env,
+        additional_env=udp_env,
         **respawn,
     )
 
@@ -814,7 +798,7 @@ def generate_launch_description():
         lidar_stamp_from_first_sample_arg,
         lidar_x_arg, lidar_y_arg, lidar_z_arg, lidar_yaw_arg,
         lidar_blind_angle_start_arg, lidar_blind_angle_end_arg,
-        odom_frame_arg, aim_frame_arg, dds_transport_arg,
+        odom_frame_arg, aim_frame_arg,
         remote_dds_arg, *dds_environment,
         localization_mode_arg, load_map_arg, autosave_map_arg, map_save_dir_arg, map_file_arg,
         use_rf2o_arg,
