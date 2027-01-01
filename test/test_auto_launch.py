@@ -141,7 +141,7 @@ def test_planner_arguments_moved_to_the_mcb_are_not_declared():
 
 
 @pytest.mark.parametrize('arguments,camera,pose', [
-    ({}, 0.0, 0.01), ({'camera_latency_s': '1', 'pose_latency_s': '0'}, 1.0, 0.0)])
+    ({}, 0.0, 0.0), ({'camera_latency_s': '1', 'pose_latency_s': '2'}, 1.0, 2.0)])
 def test_latencies_reach_the_tracker_as_floats(arguments, camera, pose):
     from launch_ros.utilities import evaluate_parameters
 

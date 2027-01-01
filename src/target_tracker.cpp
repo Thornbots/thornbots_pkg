@@ -54,7 +54,7 @@ public:
     measurement_topic_ = declare_parameter(
       "measurement_topic", std::string("/cv/tracker/measurement"));
     odom_frame_ = declare_parameter("odom_frame", std::string("odom"));
-    pose_latency_s_ = declare_parameter("pose_latency_s", 0.01);
+    pose_latency_s_ = declare_parameter("pose_latency_s", 0.0);
     camera_latency_s_ = declare_parameter("camera_latency_s", 0.0);
     track_max_gap_s_ = declare_parameter("track_max_gap_s", 0.5);
     confidence_tau_s_ = declare_parameter("confidence_decay_tau_s", 0.60);
