@@ -90,6 +90,61 @@ TEST(TargetManager, RejectsInvalidConfiguration)
     p.assign_confidence = thresholds.first; p.clear_confidence = thresholds.second;
     EXPECT_THROW(tp::TargetManager{p}, std::invalid_argument);
   }
+  for (double bad : {-0.1, static_cast<double>(INFINITY), static_cast<double>(NAN)}) {
+    for (int field = 0; field < 3; ++field) {
+      auto p = params();
+      (field == 0 ? p.uncertainty.position_std_m : field == 1 ?
+      p.uncertainty.velocity_std_mps : p.uncertainty.yaw_rate_std_rps) = bad;
+      EXPECT_THROW(tp::TargetManager{p}, std::invalid_argument);
+    }
+  }
+  for (double ratio : {0.99, static_cast<double>(NAN)}) {
+    auto p = params(); p.uncertainty.clear_ratio = ratio;
+    EXPECT_THROW(tp::TargetManager{p}, std::invalid_argument);
+  }
+}
+
+TEST(TargetManager, EachUncertaintyLimitGatesAssignmentWithClearHysteresis)
+{
+  for (int field = 0; field < 3; ++field) {
+    auto p = params();
+    p.uncertainty = {0.0, 0.0, 0.0, 1.5};
+    (field == 0 ? p.uncertainty.position_std_m : field == 1 ?
+    p.uncertainty.velocity_std_mps : p.uncertainty.yaw_rate_std_rps) = 0.5;
+    auto with_std = [field](double std_dev) {
+        auto m = model();
+        if (field == 2) {
+          m.yaw_rate_variance = std_dev * std_dev;
+        } else {
+          m.variance[field * 3 + 1] = std_dev * std_dev;
+        }
+        return m;
+      };
+    tp::TargetManager manager(p);
+    EXPECT_EQ(manager.consume(with_std(0.6), 1), Event::None) << field;
+    EXPECT_EQ(manager.consume(with_std(0.5), 1), Event::Assign) << field;
+    EXPECT_EQ(manager.consume(with_std(0.75), 1), Event::None) << field;
+    EXPECT_TRUE(manager.assigned()) << field;
+    EXPECT_EQ(manager.consume(with_std(0.76), 1), Event::Clear) << field;
+    EXPECT_EQ(manager.consume(with_std(0.6), 1), Event::None) << field;
+    EXPECT_FALSE(manager.assigned()) << field;
+  }
+}
+
+TEST(TargetManager, UncertainReplacementClearsLikeAWeakOne)
+{
+  auto p = params(); p.uncertainty.position_std_m = 0.5;
+  tp::TargetManager manager(p);
+  manager.consume(model(), 1);
+  auto next = model(1.01); next.track_id = 99; next.variance[0] = 0.36;
+  EXPECT_EQ(manager.consume(next, 1.01), Event::Clear);
+  EXPECT_FALSE(manager.assigned());
+}
+
+TEST(TargetManager, ZeroLimitsLeaveUncertaintyUnchecked)
+{
+  auto m = model(); m.variance.fill(1e12); m.yaw_rate_variance = 1e12;
+  EXPECT_EQ(tp::uncertainty_ratio(m, params().uncertainty), 0.0);
 }
 
 TEST(TargetManager, HysteresisBoundaryHasNoDwellOrUpdateCount)

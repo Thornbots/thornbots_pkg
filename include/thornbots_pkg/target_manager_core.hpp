@@ -38,14 +38,23 @@ struct ManagedModel
   bool selected = true, reset = false, usable = true;
 };
 
+// A zero std limit disables that check.
+struct UncertaintyLimits
+{
+  double position_std_m = 0.0, velocity_std_mps = 0.0, yaw_rate_std_rps = 0.0;
+  double clear_ratio = 1.5;
+};
+
 struct ManagerParams
 {
   double tau_s, assign_confidence, clear_confidence;
   double drift_m, horizon_s, refresh_s;
+  UncertaintyLimits uncertainty{};
 };
 
 enum class TargetEvent {None, Assign, Update, Refresh, Clear};
 bool sane_model(const ManagedModel & model);
+double uncertainty_ratio(const ManagedModel & model, const UncertaintyLimits & limits);
 double model_drift(const ManagedModel & held, const ManagedModel & current,
   double now_s, double horizon_s);
 
