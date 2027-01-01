@@ -158,6 +158,8 @@ fires. `red_start_*`/`blue_start_*` feed every node and are unsurveyed: set meas
 - Lockstep sim hooks stay off on the robot. Waiting for `sim_tx_flushed` inside the input gate deadlocks.
 - Forward stamps unchanged (only a clear is new), or stale data looks fresh to the MCB.
 - Never feed `/cv/tracker/target_state` to the relay: it bypasses assignment.
+- Only the camera launch gets `fastdds_local_camera.xml`. Without its 16 MB shared-memory segment, recording
+  video stalls detections for over 100 ms; given to every node, each one that dies leaves 16 MB in `/dev/shm`.
 - Confidence: max once per capture; tracker and manager share `confidence_decay_tau_s`.
 - `model_drift` predicts as the MCB does, not with the Singer model, or wrong updates go out.
 - No TF lookup timeout in `target_tracker`/`point_to_cv_target`: it starves `/tf`, dropping detections.

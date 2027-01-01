@@ -254,7 +254,7 @@ def test_pinned_profiles_have_peers_only_when_remote():
     config = Path(__file__).parents[1] / 'config'
     assert '100.' in (config / 'fastdds_udp_only.xml').read_text()
     import re
-    for name in ('fastdds_udp_only_local.xml', 'fastdds_local.xml'):
+    for name in ('fastdds_udp_only_local.xml', 'fastdds_local.xml', 'fastdds_local_camera.xml'):
         local = (config / name).read_text()
         assert set(re.findall(r'<address>([^<]+)</address>', local)) == {'127.0.0.1'}
         # Every id a domain has ports for; id 120's port is the next domain's.
