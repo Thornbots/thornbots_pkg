@@ -186,9 +186,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_aim_frames aim_frames)
 
   find_package(ament_cmake_pytest REQUIRED)
+  # --deselect: launch_testing 3.4.12 makes pytest disregard --ignore.
   ament_add_pytest_test(thornbots_pkg_pytest test TIMEOUT 300
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    ENV "PYTEST_ADDOPTS=-p no:anyio --ignore=test/test_chain_benchmark_ros.py --ignore=test/test_full_stack_ros.py")
+    ENV "PYTEST_ADDOPTS=-p no:anyio --deselect=test/test_chain_benchmark_ros.py --deselect=test/test_full_stack_ros.py")
   # Own ctest: with every retry used it makes 12 chain runs, each bounded near 38 s.
   ament_add_pytest_test(thornbots_pkg_chain_benchmark test/test_chain_benchmark_ros.py TIMEOUT 480
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
