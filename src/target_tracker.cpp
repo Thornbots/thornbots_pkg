@@ -1,16 +1,17 @@
 // Copyright 2026 Thornbots
 //
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
 //
-//     http://www.apache.org/licenses/LICENSE-2.0
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
 //
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include <algorithm>
 #include <chrono>
@@ -53,7 +54,7 @@ public:
     measurement_topic_ = declare_parameter(
       "measurement_topic", std::string("/cv/tracker/measurement"));
     odom_frame_ = declare_parameter("odom_frame", std::string("odom"));
-    pose_latency_s_ = declare_parameter("pose_latency_s", 0.01);
+    pose_latency_s_ = declare_parameter("pose_latency_s", 0.0);
     camera_latency_s_ = declare_parameter("camera_latency_s", 0.0);
     track_max_gap_s_ = declare_parameter("track_max_gap_s", 0.5);
     confidence_tau_s_ = declare_parameter("confidence_decay_tau_s", 0.60);
@@ -73,7 +74,7 @@ public:
     params_.ekf.q_jerk = declare_parameter("process_noise_jerk", 3.0);
     params_.ekf.accel_tau_s = declare_parameter("accel_time_constant_s", 1.0);
     single_panel_yaw_std_ = declare_parameter("single_panel_yaw_std", 0.3);  // rad
-    use_measured_normal_ = declare_parameter("use_measured_normal", true);
+    declare_parameter("use_measured_normal", true);
     normal_yaw_std_floor_ = declare_parameter("normal_yaw_std_floor", 0.05);  // rad
     normal_gate_nis_ = declare_parameter("normal_gate_nis", 10.83);  // chi-square(1), 99.9%
     params_.ekf.q_yaw_accel = declare_parameter(
@@ -117,12 +118,17 @@ public:
           // cannot overtake an earlier TargetState.
           waiting_.emplace_back(msg, now());
           drain();
+          if (!waiting_.empty() && drain_timer_->is_canceled()) {drain_timer_->reset();}
         } else {
           publish_empty(*msg, now());
         }
       });
     // Wall clock: a lockstep bench holds sim time until this node publishes.
-    drain_timer_ = create_wall_timer(5ms, [this]() {drain();});
+    // It runs only while a detection waits for TF.
+    drain_timer_ = create_wall_timer(1ms, [this]() {
+        drain();
+        if (waiting_.empty()) {drain_timer_->cancel();}
+      });
     log_timer_ = rclcpp::create_timer(this, get_clock(), 5s, [this]() {log_tf_waits();});
 
     RCLCPP_INFO(
@@ -273,11 +279,11 @@ private:
 
   void log_tf_waits()
   {
-    if (normals_accepted_ + normals_rejected_ > 0) {
+    if (normals_accepted_ + normals_rejected_ + normals_ambiguous_ > 0) {
       RCLCPP_INFO(
-        get_logger(), "measured normals: %d accepted, %d rejected by normal_gate_nis",
-        normals_accepted_, normals_rejected_);
-      normals_accepted_ = normals_rejected_ = 0;
+        get_logger(), "measured normals: %d accepted, %d rejected by normal_gate_nis, "
+        "%d skipped as mirror-ambiguous", normals_accepted_, normals_rejected_, normals_ambiguous_);
+      normals_accepted_ = normals_rejected_ = normals_ambiguous_ = 0;
     }
     if (tf_waits_.empty() && tf_drops_ == 0) {
       return;
@@ -300,7 +306,7 @@ private:
   std::optional<YawMeasurement> measured_normal(
     const dji_serial_bridge::msg::PanelDetection & det, const Eigen::Matrix3d & rot) const
   {
-    if (!use_measured_normal_ || !det.has_normal || !std::isfinite(det.normal_yaw_std)) {
+    if (!get_parameter("use_measured_normal").as_bool() || !det.has_normal || !std::isfinite(det.normal_yaw_std)) {
       return std::nullopt;
     }
     const Vector3d n = rot * Vector3d(det.normal.x, det.normal.y, det.normal.z);
@@ -360,6 +366,7 @@ private:
         const auto seen = tracker_->best().last_normal;
         normals_accepted_ += seen == NormalResult::Accepted;
         normals_rejected_ += seen == NormalResult::Rejected;
+        normals_ambiguous_ += seen == NormalResult::Ambiguous;
       }
       if (result == StepResult::Reacquire) {
         reset = true;
@@ -461,9 +468,8 @@ private:
   std::optional<rclcpp::Time> detection_stamp_;
   double meas_noise_base_m_, meas_noise_range_coeff_, meas_noise_lateral_m_;
   double single_panel_yaw_std_, gate_nis_;
-  bool use_measured_normal_;
   double normal_yaw_std_floor_, normal_gate_nis_;
-  int normals_accepted_ = 0, normals_rejected_ = 0;
+  int normals_accepted_ = 0, normals_rejected_ = 0, normals_ambiguous_ = 0;
   int max_outliers_;
   bool log_innovations_;
   TrackerParams params_;

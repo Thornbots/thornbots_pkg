@@ -5,7 +5,7 @@
   <version>0.0.0</version>
   <description>Sentry hardware interface and robot description for ARC 2026</description>
   <maintainer email="baptisbc@RHIT.edu">Thornbots</maintainer>
-  <license>Apache-2.0</license>
+  <license>GPL-3.0-or-later</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>rosidl_default_generators</buildtool_depend>
@@ -19,6 +19,7 @@
   <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>ros2launch</test_depend>
+  <test_depend>rclcpp_components</test_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>xacro</exec_depend>
   <exec_depend>sllidar_ros2</exec_depend>

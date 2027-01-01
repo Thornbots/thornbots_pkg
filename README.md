@@ -24,6 +24,21 @@ python3 -m pytest test/test_operator_workflow.py                  # from this pa
 - The MCB follows NAV_GOALs only with the remote's right switch up. `nav_route:=square` drives the
   [test square](../nav_pkg/README.md#square-test-route).
 
+### Measured plate normals
+
+`target_tracker` fuses `roi_depth_node`'s plate normals into yaw while `use_measured_normal` is true, the
+default. In sim, with the old panel and the depth node's default `normal_yaw_px_std`, they beat no normals on
+turned plates at 1 to 3 px of corner noise; at 3 px moving targets are about 0.035 rad worse at p95 than without
+them. Turn them off when [PLATE-yaw](../docs/ROBOT_TESTS.md#lidar-and-camera) says so: add the argument to
+the line in `/etc/thornbots/launch.env`, keeping any arguments already there, and restart:
+
+```bash
+AUTO_LAUNCH_ARGS="use_measured_normal:=false"
+sudo systemctl restart thornbots
+```
+
+`ros2 param set /target_tracker use_measured_normal false` switches it at once, until the next restart.
+
 ### Detection producer
 
 Run exactly one `/cv/panel_detections` publisher. `external` (default) starts none: the boot service runs
@@ -98,6 +113,23 @@ timeout releases a stale target.
 `ros2 run thornbots_pkg chain_benchmark --bag <bag>` (or `--synthetic 20`) replays detections on domain 99.
 Only Orin numbers describe the robot; check the printed prefix. Rerun after a `WARNING`.
 
+## Full-stack frame time
+
+`test/test_full_stack_ros.py` runs the boot service's two launches, with recording, on 60 rendered pictures
+a second. No picture may drop, and 99% must reach each stage up to `target_tracker` within one frame
+(16.67 ms). Only the camera, lidar and MCB are stand-ins, so real camera delay and the send to the MCB aren't
+timed. The stand-in MCB keeps the [protocol's schedule](../ros2_dji_serial_bridge/UART_PROTOCOL.md#message-types);
+firmware that skips a POSE to send REF_SYS makes the slowest 1% wait about 10 ms longer.
+
+It needs an Orin, a built workspace and a TensorRT engine; elsewhere it skips. Stop the robot's stack first:
+
+```bash
+FULL_STACK_ENGINE=<engine.plan> FULL_STACK_NETWORK=960x544 \
+  colcon test --packages-select thornbots_pkg --ctest-args -R full_stack
+```
+
+`FULL_STACK_MEASURE_S` (60) sets the length and `FULL_STACK_REPORT` a JSON file for the numbers.
+
 ## Nodes
 
 ### pose_translator
@@ -143,6 +175,10 @@ fires. `red_start_*`/`blue_start_*` feed every node and are unsurveyed: set meas
 - Lockstep sim hooks stay off on the robot. Waiting for `sim_tx_flushed` inside the input gate deadlocks.
 - Forward stamps unchanged (only a clear is new), or stale data looks fresh to the MCB.
 - Never feed `/cv/tracker/target_state` to the relay: it bypasses assignment.
+- Only the camera launch gets `fastdds_local_camera.xml`. Without its 16 MB shared-memory segment, recording
+  video stalls detections for over 100 ms; given to every node, each one that dies leaves 16 MB in `/dev/shm`.
+- `pose_latency_s` 0: the bridge already stamps POSE when its frame starts sending. A positive value makes the
+  tracker wait that much longer for a pose.
 - Confidence: max once per capture; tracker and manager share `confidence_decay_tau_s`.
 - `model_drift` predicts as the MCB does, not with the Singer model, or wrong updates go out.
 - No TF lookup timeout in `target_tracker`/`point_to_cv_target`: it starves `/tf`, dropping detections.
@@ -150,6 +186,8 @@ fires. `red_start_*`/`blue_start_*` feed every node and are unsurveyed: set meas
 - Don't raise `BACK_FACING_COS` to 0: edge-on panels mis-assign.
 - `panel_group_radius_m` > 0.4: panels are 0.38 m apart, so one robot splits.
 - Use `PanelDetection.normal` for tilt; `corners` share one depth.
+- Use a normal only when its mirror about the line of sight fails `normal_gate_nis`: `roi_depth_node`
+  publishes IPPE's lower-error pose, which is the mirror about half the time.
 - `mcb_relay` `max_std_m` ≥ 0.12 m for the EKF fallback, or parked fixes block.
 - `dead_odom_std` 0 (fixes didn't recover); `/odom` covariance non-zero (EKF weighting).
 - `robot_state_publisher` faster than POSE, or rf2o reads head motion as chassis motion.
@@ -158,3 +196,7 @@ fires. `red_start_*`/`blue_start_*` feed every node and are unsurveyed: set meas
   are unmeasured, confirm them on the robot.
 - With remote DDS off, no profile lists another machine. No `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`
   (4 participants). New robots go in `config/fastdds_udp_only.xml` and `isaac_ros_common/docker/fastdds_cable.xml`.
+
+## Licence
+
+[GPL 3.0](LICENSE) or later.

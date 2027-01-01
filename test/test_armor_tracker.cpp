@@ -1,16 +1,17 @@
 // Copyright 2026 Thornbots
 //
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
 //
-//     http://www.apache.org/licenses/LICENSE-2.0
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
 //
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include <gtest/gtest.h>
 
@@ -429,7 +430,7 @@ TEST(ArmorTracker, SinglePanelFacingUpdateHoldsAStillTargetsYaw)
   EXPECT_LT((tracker->state().segment<2>(POS) - Eigen::Vector2d(3.0, 0.0)).norm(), 0.06);
 }
 
-TEST(ArmorTracker, WeakHeadOnNormalKeepsTheFacingUpdate)
+TEST(ArmorTracker, HeadOnNormalIsMirrorAmbiguousAndLeavesTheFacingUpdate)
 {
   auto run = [](bool with_normal, double * yaw_err) {
       const Vector3d seen = *seen_panel(Vector3d(3.0, 0.0, 0.3), M_PI);
@@ -447,7 +448,9 @@ TEST(ArmorTracker, WeakHeadOnNormalKeepsTheFacingUpdate)
           continue;
         }
         tracker->step(meas, CAMERA, i * DT, iso(0.05 * 0.05), 16.3, 3, 0.3, normal);
-        EXPECT_EQ(tracker->best().last_normal, tp::NormalResult::None);
+        EXPECT_EQ(
+          tracker->best().last_normal,
+          with_normal ? tp::NormalResult::Ambiguous : tp::NormalResult::None);
         *yaw_err = std::max(*yaw_err, i > n / 2 ? std::abs(wrap(tracker->state()[YAW] - M_PI)) : 0.0);
       }
       return *tracker;
@@ -456,6 +459,132 @@ TEST(ArmorTracker, WeakHeadOnNormalKeepsTheFacingUpdate)
   const auto a = run(true, &err_with), b = run(false, &err_without);
   EXPECT_EQ(a.state(), b.state());
   EXPECT_LT(err_with, 0.15);
+}
+
+namespace
+{
+
+struct LoneRun
+{
+  double yaw_err;
+  tp::NormalResult last;
+};
+
+// One panel of a still target turned by `turn`; normals carry its true yaw plus noise.
+LoneRun lone_turned_panel(double turn, double facing_std, bool normals, bool yaw_known)
+{
+  const double yaw = M_PI + turn;
+  const Vector3d panel = true_panels(Vector3d(3.0, 0.0, 0.3), yaw)[0].first;
+  std::mt19937 rng(0), yaw_rng(1);
+  std::normal_distribution<double> yaw_n(0.0, 0.05);
+  tp::ArmorEKF ekf(panel, CAMERA, 0.0, iso(0.05 * 0.05), ekf_params(RX));
+  if (yaw_known) {
+    ekf.state[YAW] = yaw;
+    ekf.state.segment<3>(POS) = panel - RX * Vector3d(std::cos(yaw), std::sin(yaw), 0.0);
+    ekf.P(YAW, YAW) = 0.05 * 0.05;
+  }
+  for (int i = 1; i < static_cast<int>(10.0 / DT); ++i) {
+    const auto normal = normals ?
+      std::optional<tp::YawMeasurement>(tp::YawMeasurement{yaw + yaw_n(yaw_rng), 0.05}) :
+      std::nullopt;
+    ekf.step(panel + noise(rng, 0.01), CAMERA, i * DT, iso(0.05 * 0.05), 16.3, 3, facing_std,
+      normal);
+  }
+  return {std::abs(wrap(ekf.state[YAW] - yaw)), ekf.last_normal};
+}
+
+// Each reading is the true normal or, where mirrored(step) is true, its mirror about the line
+// of sight.
+LoneRun lone_panel_with_mirrors(
+  double turn, double start_yaw_offset, const std::function<bool(int, std::mt19937 &)> & mirrored)
+{
+  const double yaw = M_PI + turn;
+  const Vector3d panel = true_panels(Vector3d(3.0, 0.0, 0.3), yaw)[0].first;
+  const double bearing = std::atan2(CAMERA.y() - panel.y(), CAMERA.x() - panel.x());
+  const double mirror = 2.0 * bearing - yaw;
+  std::mt19937 rng(0), yaw_rng(1), pick_rng(2);
+  std::normal_distribution<double> yaw_n(0.0, 0.05);
+  tp::ArmorEKF ekf(panel, CAMERA, 0.0, iso(0.05 * 0.05), ekf_params(RX));
+  const double start = yaw + start_yaw_offset;
+  ekf.state[YAW] = start;
+  ekf.state.segment<3>(POS) = panel - RX * Vector3d(std::cos(start), std::sin(start), 0.0);
+  ekf.P(YAW, YAW) = 0.05 * 0.05;
+  for (int i = 1; i < static_cast<int>(10.0 / DT); ++i) {
+    const double read = (mirrored(i, pick_rng) ? mirror : yaw) + yaw_n(yaw_rng);
+    ekf.step(panel + noise(rng, 0.01), CAMERA, i * DT, iso(0.05 * 0.05), 16.3, 3, 0.3,
+      tp::YawMeasurement{read, 0.05});
+  }
+  return {std::abs(wrap(ekf.state[YAW] - yaw)), ekf.last_normal};
+}
+
+}
+
+TEST(ArmorTracker, LonePanelFusesAnUnambiguousNormalWithTheFacingPrior)
+{
+  const double turn = 40.0 * M_PI / 180.0;
+  const auto facing_only = lone_turned_panel(turn, 0.3, false, true);
+  const auto normal_only = lone_turned_panel(turn, 0.0, true, true);
+  const auto fused = lone_turned_panel(turn, 0.3, true, true);
+  EXPECT_GT(facing_only.yaw_err, 0.5);
+  EXPECT_EQ(normal_only.last, tp::NormalResult::Accepted);
+  EXPECT_EQ(fused.last, tp::NormalResult::Accepted);
+  EXPECT_LT(normal_only.yaw_err, 0.03);
+  EXPECT_LT(fused.yaw_err, 0.05);
+  EXPECT_GT(fused.yaw_err, normal_only.yaw_err);
+}
+
+TEST(ArmorTracker, FreshLonePanelCannotTellATurnFromItsMirror)
+{
+  const auto r = lone_turned_panel(40.0 * M_PI / 180.0, 0.3, true, false);
+  EXPECT_NE(r.last, tp::NormalResult::Accepted);
+  EXPECT_GT(r.yaw_err, 0.5);
+}
+
+TEST(ArmorTracker, LockedLonePanelRejectsAMirroredReading)
+{
+  const int last_step = static_cast<int>(10.0 / DT) - 1;
+  const auto r = lone_panel_with_mirrors(
+    40.0 * M_PI / 180.0, 0.0, [&](int i, std::mt19937 &) {return i == last_step;});
+  EXPECT_EQ(r.last, tp::NormalResult::Rejected);
+  EXPECT_LT(r.yaw_err, 0.05);
+}
+
+// Known gaps, as IPPE picks the mirror about half the time: one excursion past the gate
+// rejects both readings and the facing prior then holds the lone panel head-on, and a track
+// that starts on the mirror is never pulled back.
+TEST(ArmorTracker, LonePanelLosesItsTurnWhenHalfTheReadingsAreMirrored)
+{
+  const double turn = 40.0 * M_PI / 180.0;
+  const auto coin = [](int, std::mt19937 & g) {return std::bernoulli_distribution(0.5)(g);};
+  EXPECT_GT(lone_panel_with_mirrors(turn, 0.0, coin).yaw_err, 0.5);
+  const double yaw = M_PI + turn;
+  const Vector3d panel = true_panels(Vector3d(3.0, 0.0, 0.3), yaw)[0].first;
+  const double bearing = std::atan2(CAMERA.y() - panel.y(), CAMERA.x() - panel.x());
+  EXPECT_GT(lone_panel_with_mirrors(turn, wrap(2.0 * bearing - 2.0 * yaw), coin).yaw_err, 0.5);
+}
+
+TEST(ArmorTracker, NormalIsUsedOnlyWhenItsLineOfSightMirrorFailsTheGate)
+{
+  const Vector3d panel(2.7, 0.0, 0.3);
+  const double bearing = std::atan2(CAMERA.y() - panel.y(), CAMERA.x() - panel.x());
+  auto fresh = [&]() {
+      tp::ArmorEKF ekf(panel, CAMERA, 0.0, iso(1e-4), ekf_params(0.30));
+      ekf.P(YAW, YAW) = 0.05 * 0.05;
+      return ekf;
+    };
+  auto near = fresh();
+  const tp::State before = near.state;
+  EXPECT_EQ(near.update_normal({bearing + 0.05, 0.1}, panel, CAMERA), tp::NormalResult::Ambiguous);
+  EXPECT_EQ(near.state, before);
+  auto turned = fresh();
+  turned.state[YAW] = bearing + 1.2;
+  EXPECT_EQ(
+    turned.update_normal({bearing + 1.25, 0.05}, panel, CAMERA), tp::NormalResult::Accepted);
+  EXPECT_GT(turned.state[YAW], bearing + 1.2);
+  auto mirrored = fresh();
+  mirrored.state[YAW] = bearing + 1.2;
+  EXPECT_EQ(
+    mirrored.update_normal({bearing - 1.2, 0.05}, panel, CAMERA), tp::NormalResult::Rejected);
 }
 
 TEST(ArmorTracker, AccelerationTracksBrakingUnderSpin)
@@ -721,7 +850,8 @@ TEST(ArmorTracker, MeasuredNormalsLockSpinAndYawFaster)
     EXPECT_LT(b.lock_s, 2.0) << "seed " << seed;
   }
   EXPECT_LT(lock_with, 0.75 * lock_without);
-  EXPECT_LT(yaw_with, 0.75 * yaw_without);
+  // Near head-on a normal and its mirror both fit, so those are skipped.
+  EXPECT_LT(yaw_with, 0.85 * yaw_without);
   EXPECT_LT(yaw_with, 0.06);
 }
 

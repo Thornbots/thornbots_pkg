@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- fastdds_local.xml for the camera container only. A 1.5 MB colour frame doesn't fit the default
+     512 KB segment, and its other messages then stall for over 100 ms. Not for every node: one
+     that dies leaves its whole segment in /dev/shm. -->
+<dds xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+    <profiles>
+        <transport_descriptors>
+            <transport_descriptor>
+                <transport_id>local_udp</transport_id>
+                <type>UDPv4</type>
+                <maxInitialPeersRange>120</maxInitialPeersRange>
+                <interfaceWhiteList>
+                    <address>127.0.0.1</address>
+                </interfaceWhiteList>
+            </transport_descriptor>
+            <transport_descriptor>
+                <transport_id>local_shm</transport_id>
+                <type>SHM</type>
+                <segment_size>16777216</segment_size>
+            </transport_descriptor>
+        </transport_descriptors>
+        <participant profile_name="local_participant" is_default_profile="true">
+            <rtps>
+                <useBuiltinTransports>false</useBuiltinTransports>
+                <userTransports>
+                    <transport_id>local_udp</transport_id>
+                    <transport_id>local_shm</transport_id>
+                </userTransports>
+                <builtin>
+                    <discovery_config>
+                        <discoveryProtocol>SIMPLE</discoveryProtocol>
+                    </discovery_config>
+                    <initialPeersList>
+                        <locator><udpv4><address>127.0.0.1</address></udpv4></locator>
+                    </initialPeersList>
+                </builtin>
+            </rtps>
+        </participant>
+    </profiles>
+</dds>

@@ -1,16 +1,17 @@
 # Copyright 2026 Thornbots
 #
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
 #
-#     http://www.apache.org/licenses/LICENSE-2.0
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
 #
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import os
 
@@ -280,11 +281,15 @@ def generate_launch_description():
         'by mcb_relay, point_to_cv_target and lidar_tracker.'
     )
     pose_latency_s_arg = DeclareLaunchArgument(
-        'pose_latency_s', default_value='0.01',
-        description='Tracker capture-time pose transport calibration, seconds')
+        'pose_latency_s', default_value='0.0',
+        description='How late POSE stamps are after the MCB reads the head angle, seconds. The '
+        "bridge already removes the frame's wire time; anything left is unmeasured")
     camera_latency_s_arg = DeclareLaunchArgument(
         'camera_latency_s', default_value='0.0',
         description='How late the camera stamps a frame after capturing it, seconds')
+    use_measured_normal_arg = DeclareLaunchArgument(
+        'use_measured_normal', default_value='true', choices=['true', 'false'],
+        description="target_tracker: fuse roi_depth_node's plate normals into yaw; see README.md.")
     tf_max_wait_s_arg = DeclareLaunchArgument(
         'tf_max_wait_s', default_value='0.25',
         description='target_tracker: how long a detection waits for the '
@@ -507,6 +512,8 @@ def generate_launch_description():
             'tf_max_wait_s': ParameterValue(
                 LaunchConfiguration('tf_max_wait_s'), value_type=float
             ),
+            'use_measured_normal': ParameterValue(
+                LaunchConfiguration('use_measured_normal'), value_type=bool),
         }],
         additional_env=udp_env,
         **respawn,
@@ -832,7 +839,7 @@ def generate_launch_description():
                               'saved-map cell are obstacle, not robot, metres.'),
         DeclareLaunchArgument('confidence_decay_tau_s', default_value='0.60',
                               description='Shared tracker/manager capture-confidence decay.'),
-        tf_max_wait_s_arg, pose_latency_s_arg, camera_latency_s_arg,
+        tf_max_wait_s_arg, use_measured_normal_arg, pose_latency_s_arg, camera_latency_s_arg,
         dji_serial_bridge_node, pose_translator_node, match_wifi_guard_node,
         GroupAction(condition=UnlessCondition(LaunchConfiguration('operator_inputs_only')),
                     actions=[
