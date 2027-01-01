@@ -261,6 +261,34 @@ def test_pinned_profiles_have_peers_only_when_remote():
         assert re.findall(r'<maxInitialPeersRange>(\d+)<', local) == ['120']
 
 
+@pytest.mark.parametrize('remote,profile', [
+    ('false', 'fastdds_udp_only_local.xml'), ('true', 'fastdds_udp_only.xml')])
+def test_every_node_avoids_shared_memory(monkeypatch, remote, profile):
+    import launch_ros.actions
+    from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
+
+    environments = {}
+
+    class RecordingNode(launch_ros.actions.Node):
+        def __init__(self, **kwargs):
+            environments[kwargs['executable']] = kwargs.get('additional_env', {})
+            super().__init__(**kwargs)
+
+    monkeypatch.setattr(launch_ros.actions, 'Node', RecordingNode)
+    context = LaunchContext()
+    context.launch_configurations['remote_dds'] = remote
+    PythonLaunchDescriptionSource(str(LAUNCH)).get_launch_description(context)
+    assert {'lidar_self_filter', 'mcb_relay', 'sllidar_node'} <= set(environments)
+    config = Path(__file__).parents[1] / 'config'
+    assert '<type>SHM' not in (config / profile).read_text()
+    for name, environment in environments.items():
+        resolved = {key: perform_substitutions(context, normalize_to_list_of_substitutions(value))
+                    for key, value in environment.items()}
+        assert resolved.get('FASTRTPS_DEFAULT_PROFILES_FILE', '').endswith(f'config/{profile}'), (
+            name)
+        assert resolved['ROS_AUTOMATIC_DISCOVERY_RANGE'] == 'SYSTEM_DEFAULT', name
+
+
 @pytest.mark.parametrize('team', ['', 'red', 'blue'])
 def test_practice_team_reaches_the_idle_look(team):
     from launch_ros.utilities import evaluate_parameters
