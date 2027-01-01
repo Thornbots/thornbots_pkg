@@ -281,8 +281,9 @@ def generate_launch_description():
         'by mcb_relay, point_to_cv_target and lidar_tracker.'
     )
     pose_latency_s_arg = DeclareLaunchArgument(
-        'pose_latency_s', default_value='0.01',
-        description='Tracker capture-time pose transport calibration, seconds')
+        'pose_latency_s', default_value='0.0',
+        description='How late POSE stamps are after the MCB reads the head angle, seconds. The '
+        "bridge already removes the frame's wire time; anything left is unmeasured")
     camera_latency_s_arg = DeclareLaunchArgument(
         'camera_latency_s', default_value='0.0',
         description='How late the camera stamps a frame after capturing it, seconds')

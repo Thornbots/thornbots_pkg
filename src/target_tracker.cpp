@@ -54,7 +54,7 @@ public:
     measurement_topic_ = declare_parameter(
       "measurement_topic", std::string("/cv/tracker/measurement"));
     odom_frame_ = declare_parameter("odom_frame", std::string("odom"));
-    pose_latency_s_ = declare_parameter("pose_latency_s", 0.01);
+    pose_latency_s_ = declare_parameter("pose_latency_s", 0.0);
     camera_latency_s_ = declare_parameter("camera_latency_s", 0.0);
     track_max_gap_s_ = declare_parameter("track_max_gap_s", 0.5);
     confidence_tau_s_ = declare_parameter("confidence_decay_tau_s", 0.60);
@@ -118,12 +118,17 @@ public:
           // cannot overtake an earlier TargetState.
           waiting_.emplace_back(msg, now());
           drain();
+          if (!waiting_.empty() && drain_timer_->is_canceled()) {drain_timer_->reset();}
         } else {
           publish_empty(*msg, now());
         }
       });
     // Wall clock: a lockstep bench holds sim time until this node publishes.
-    drain_timer_ = create_wall_timer(5ms, [this]() {drain();});
+    // It runs only while a detection waits for TF.
+    drain_timer_ = create_wall_timer(1ms, [this]() {
+        drain();
+        if (waiting_.empty()) {drain_timer_->cancel();}
+      });
     log_timer_ = rclcpp::create_timer(this, get_clock(), 5s, [this]() {log_tf_waits();});
 
     RCLCPP_INFO(
