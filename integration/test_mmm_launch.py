@@ -42,6 +42,8 @@ def generate_test_description():
     sim = IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(
         get_package_share_directory('sim'), 'launch', 'sim.launch.py')),
         launch_arguments={'gui': 'false', 'rviz': 'false', 'foxglove': 'false',
+                          # Open floor: 0.7 m along +x from the start pad is the field wall.
+                          'x': '1.55', 'y': '-1.0',
                           'model': 'sentry_v2', 'yaw': '0.0', 'real_time_factor': '1.0',
                           'odom_noise_enabled': 'false'}.items())
     robot = IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(
@@ -49,6 +51,7 @@ def generate_test_description():
         launch_arguments={'real_hardware': 'false', 'localization_mode': 'mapping',
                           'load_map': 'false', 'autosave_map': 'false', 'use_rf2o': 'false',
                           'mmm_room': 'true', 'map_save_dir': directory,
+                          'seed_require_team': 'false',  # no REF_SYS here
                           'mmm_shutdown_after_save': 'false', 'mmm_timeout_s': '45.0',
                           'enable_target_selector': 'false', 'enable_target_tracker': 'false',
                           'enable_cv_target_bridge': 'false'}.items())
