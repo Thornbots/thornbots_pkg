@@ -1,0 +1,23 @@
+usage: operator_workflow convergence [-h] [--max-std MAX_STD]
+                                     [--max-yaw-std MAX_YAW_STD]
+                                     [--max-distance MAX_DISTANCE]
+                                     [--max-yaw MAX_YAW] [--hold HOLD]
+                                     [--samples SAMPLES] [--sim-time]
+                                     [--timeout TIMEOUT] [--max-age MAX_AGE]
+                                     directory [launch_args ...]
+
+positional arguments:
+  directory
+  launch_args
+
+options:
+  -h, --help            show this help message and exit
+  --max-std MAX_STD
+  --max-yaw-std MAX_YAW_STD
+  --max-distance MAX_DISTANCE
+  --max-yaw MAX_YAW
+  --hold HOLD
+  --samples SAMPLES
+  --sim-time
+  --timeout TIMEOUT
+  --max-age MAX_AGE

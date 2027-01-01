@@ -1,0 +1,8 @@
+usage: operator_workflow preflight [-h] [--sim-time] [--timeout TIMEOUT]
+                                   [--max-age MAX_AGE]
+
+options:
+  -h, --help         show this help message and exit
+  --sim-time
+  --timeout TIMEOUT
+  --max-age MAX_AGE

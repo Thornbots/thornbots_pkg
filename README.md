@@ -14,7 +14,6 @@ ros2 launch thornbots_pkg auto.launch.py                          # robot: bridg
 ros2 launch thornbots_pkg auto.launch.py real_hardware:=false     # sim: start sim.launch.py first
 ros2 launch thornbots_pkg auto.launch.py --show-args
 colcon test --packages-select thornbots_pkg --ctest-args -j1 && colcon test-result --verbose
-python3 -m pytest test/test_operator_workflow.py                  # from this package, no ROS
 ```
 
 - The robot service reads `AUTO_LAUNCH_ARGS` from `/etc/thornbots/launch.env`

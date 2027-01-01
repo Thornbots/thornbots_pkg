@@ -1,0 +1,20 @@
+usage: operator_workflow mapping [-h] [--room] [--raw-odom | --rf2o]
+                                 [--no-referee] [--team {red,blue}]
+                                 [--sim-time] [--timeout TIMEOUT]
+                                 [--max-age MAX_AGE]
+                                 session [launch_args ...]
+
+positional arguments:
+  session
+  launch_args
+
+options:
+  -h, --help         show this help message and exit
+  --room
+  --raw-odom         Wheel odometry (default)
+  --rf2o             Fuse rf2o/EKF instead
+  --no-referee
+  --team {red,blue}
+  --sim-time
+  --timeout TIMEOUT
+  --max-age MAX_AGE
