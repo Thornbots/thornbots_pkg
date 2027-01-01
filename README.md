@@ -194,6 +194,8 @@ fires. `red_start_*`/`blue_start_*` feed every node and are unsurveyed: set meas
 - `angle_compensate` true: rf2o and SLAM need a fixed beam count.
 - `lidar_stamp_from_first_sample` false until LIDAR-stamp passes; lidar mount and blind-sector arguments
   are unmeasured, confirm them on the robot.
+- Every node in `auto.launch.py` stays off shared memory: a respawned one can stay deaf for good. The camera
+  launch needs it.
 - With remote DDS off, no profile lists another machine. No `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`
   (4 participants). New robots go in `config/fastdds_udp_only.xml` and `isaac_ros_common/docker/fastdds_cable.xml`.
 

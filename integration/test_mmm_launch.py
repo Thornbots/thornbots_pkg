@@ -51,7 +51,7 @@ def generate_test_description():
                           'mmm_room': 'true', 'map_save_dir': directory,
                           'mmm_shutdown_after_save': 'false', 'mmm_timeout_s': '45.0',
                           'enable_target_selector': 'false', 'enable_target_tracker': 'false',
-                          'enable_cv_target_bridge': 'false', 'dds_transport': 'udp_only'}.items())
+                          'enable_cv_target_bridge': 'false'}.items())
     return LaunchDescription([
         sim, TimerAction(period=5.0, actions=[robot]), launch_testing.actions.ReadyToTest()
     ]), {'directory': directory}
