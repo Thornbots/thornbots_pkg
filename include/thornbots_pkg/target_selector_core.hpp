@@ -17,6 +17,7 @@
 #define THORNBOTS_PKG__TARGET_SELECTOR_CORE_HPP_
 
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <set>
 #include <vector>
@@ -54,25 +55,73 @@ struct ClusterInfo
   double score;
 };
 
+// Majority class per robot over the last window_s, so a short misread can't move the priority bonus.
+class ClassVote
+{
+public:
+  explicit ClassVote(double window_s, double gate_radius_m = 0.6);
+
+  struct Robot
+  {
+    Point3 centroid;
+    std::vector<int> class_ids;
+  };
+  // One class per robot, in order. Ties go to the newest read.
+  std::vector<int> update(const std::vector<Robot> & robots, double stamp_s);
+
+private:
+  struct Read
+  {
+    double stamp_s;
+    int class_id;
+  };
+  struct Track
+  {
+    Point3 centroid;
+    std::deque<Read> reads;
+  };
+  double window_s_;
+  double gate_radius_m_;
+  std::vector<Track> tracks_;
+};
+
 class RobotHysteresis
 {
 public:
-  RobotHysteresis(double switch_margin, int switch_hold_frames, double gate_radius_m = 1.0);
+  RobotHysteresis(
+    double switch_margin, int switch_hold_frames, double gate_radius_m = 1.0,
+    double lost_hold_s = 0.0);
 
-  std::optional<int> update(const std::vector<ClusterInfo> & clusters);
+  // Empty while the incumbent is unseen for less than lost_hold_s and only known other robots are in view.
+  // An own-team panel there that no known robot explains means it was an ally: it is dropped at once.
+  std::optional<int> update(
+    const std::vector<ClusterInfo> & clusters, double stamp_s = 0.0,
+    const std::vector<Point3> & own_team = {});
 
   uint32_t track_id() const {return track_id_;}  // 0 = no incumbent yet
 
 private:
-  void acquire(const ClusterInfo & cluster);
+  void acquire(const ClusterInfo & cluster, double stamp_s);
+  bool is_other(const Point3 & centroid) const;
+  void remember_others(
+    const std::vector<ClusterInfo> & clusters, const ClusterInfo * incumbent,
+    const std::vector<Point3> & own_team, double stamp_s);
   void drop_challenger();
 
   double switch_margin_;
   int switch_hold_frames_;
   double gate_radius_m_;
+  double lost_hold_s_;
+  double last_seen_s_ = 0.0;
   uint32_t track_id_ = 0;
   std::optional<Point3> incumbent_centroid_;
   std::optional<Point3> challenger_centroid_;
+  struct Seen
+  {
+    Point3 centroid;
+    double stamp_s;
+  };
+  std::vector<Seen> others_;
   int challenge_streak_ = 0;
   uint32_t next_id_ = 1;
 };

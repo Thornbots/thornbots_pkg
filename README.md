@@ -170,6 +170,9 @@ fires. `red_start_*`/`blue_start_*` feed every node and are unsurveyed: set meas
 
 - Before the first REF_SYS with a team, or after `robot_id` 0, `target_selector` passes allies as targets.
   Losing REF_SYS later keeps the last team.
+- `target_selector` waits `lost_hold_s` before replacing an unseen target with another known robot, and
+  votes each robot's class over `class_vote_s` for the priority bonus. Vote only after the team filter, or
+  an ally beside an enemy can be outvoted into a target.
 - `target_selector` sends confidence 1.0, so it means time since capture (clear ~550 ms). Raw scores clear
   the target several times a second.
 - Lockstep sim hooks stay off on the robot. Waiting for `sim_tx_flushed` inside the input gate deadlocks.

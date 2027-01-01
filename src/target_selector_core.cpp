@@ -124,6 +124,8 @@ Point3 cluster_centroid(const std::vector<Point3> & panels, const std::vector<in
 
 namespace
 {
+constexpr double kSameRobotM = 0.6;
+
 double distance(const Point3 & a, const Point3 & b)
 {
   return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -138,14 +140,93 @@ const ClusterInfo * nearest(const std::vector<ClusterInfo> & clusters, const Poi
 }
 }
 
-RobotHysteresis::RobotHysteresis(double switch_margin, int switch_hold_frames, double gate_radius_m)
-: switch_margin_(switch_margin), switch_hold_frames_(switch_hold_frames),
-  gate_radius_m_(gate_radius_m) {}
+ClassVote::ClassVote(double window_s, double gate_radius_m)
+: window_s_(window_s), gate_radius_m_(gate_radius_m) {}
 
-std::optional<int> RobotHysteresis::update(const std::vector<ClusterInfo> & clusters)
+std::vector<int> ClassVote::update(const std::vector<Robot> & robots, double stamp_s)
 {
+  for (auto & track : tracks_) {
+    auto & reads = track.reads;
+    reads.erase(
+      std::remove_if(
+        reads.begin(), reads.end(), [&](const Read & read) {
+          const double age = stamp_s - read.stamp_s;
+          return age <= 0.0 || age > window_s_;
+        }), reads.end());
+  }
+  tracks_.erase(
+    std::remove_if(
+      tracks_.begin(), tracks_.end(), [](const Track & track) {return track.reads.empty();}),
+    tracks_.end());
+
+  std::vector<int> voted;
+  std::vector<bool> used(tracks_.size(), false);
+  for (const auto & robot : robots) {
+    size_t match = tracks_.size();
+    double nearest_m = gate_radius_m_;
+    for (size_t i = 0; i < used.size(); ++i) {
+      const double d = distance(tracks_[i].centroid, robot.centroid);
+      if (!used[i] && d <= nearest_m) {
+        match = i;
+        nearest_m = d;
+      }
+    }
+    if (match == tracks_.size()) {
+      tracks_.push_back({});
+    } else {
+      used[match] = true;
+    }
+    auto & track = tracks_[match];
+    track.centroid = robot.centroid;
+    for (int class_id : robot.class_ids) {
+      track.reads.push_back({stamp_s, class_id});
+    }
+    std::map<int, int> counts;
+    for (const auto & read : track.reads) {
+      ++counts[read.class_id];
+    }
+    int best = track.reads.back().class_id;
+    for (auto read = track.reads.rbegin(); read != track.reads.rend(); ++read) {
+      if (counts[read->class_id] > counts[best]) {
+        best = read->class_id;
+      }
+    }
+    voted.push_back(best);
+  }
+  return voted;
+}
+
+RobotHysteresis::RobotHysteresis(
+  double switch_margin, int switch_hold_frames, double gate_radius_m, double lost_hold_s)
+: switch_margin_(switch_margin), switch_hold_frames_(switch_hold_frames),
+  gate_radius_m_(gate_radius_m), lost_hold_s_(lost_hold_s) {}
+
+std::optional<int> RobotHysteresis::update(
+  const std::vector<ClusterInfo> & clusters, double stamp_s, const std::vector<Point3> & own_team)
+{
+  others_.erase(
+    std::remove_if(
+      others_.begin(), others_.end(), [&](const Seen & other) {
+        const double age = stamp_s - other.stamp_s;
+        return age < 0.0 || age >= lost_hold_s_;
+      }), others_.end());
+  const auto at_incumbent = [&](const Point3 & p) {
+      return distance(p, *incumbent_centroid_) <= kSameRobotM;
+    };
+  if (incumbent_centroid_ && std::any_of(
+      own_team.begin(), own_team.end(),
+      [&](const Point3 & p) {return at_incumbent(p) && !is_other(p);}) &&
+    std::none_of(
+      clusters.begin(), clusters.end(),
+      [&](const ClusterInfo & c) {return at_incumbent(c.centroid);}))
+  {
+    incumbent_centroid_.reset();
+  }
   if (clusters.empty()) {
     drop_challenger();  // its frames must be consecutive
+    if (incumbent_centroid_) {
+      remember_others(clusters, nullptr, own_team, stamp_s);
+    }
     return std::nullopt;
   }
   const ClusterInfo * best = &clusters[0];
@@ -155,16 +236,33 @@ std::optional<int> RobotHysteresis::update(const std::vector<ClusterInfo> & clus
     }
   }
 
-  if (!incumbent_centroid_) {
-    acquire(*best);
+  const ClusterInfo * match = nullptr;
+  const ClusterInfo * best_unknown = nullptr;
+  for (const auto & c : clusters) {
+    if (!incumbent_centroid_ || is_other(c.centroid)) {continue;}
+    if (!best_unknown || c.score > best_unknown->score) {
+      best_unknown = &c;
+    }
+    const double d = distance(c.centroid, *incumbent_centroid_);
+    if (d <= gate_radius_m_ && (!match || d < distance(match->centroid, *incumbent_centroid_))) {
+      match = &c;
+    }
+  }
+  if (!match) {
+    const double unseen_s = stamp_s - last_seen_s_;
+    if (incumbent_centroid_ && unseen_s > 0.0 && unseen_s < lost_hold_s_) {
+      if (!best_unknown) {
+        drop_challenger();
+        remember_others(clusters, nullptr, own_team, stamp_s);
+        return std::nullopt;
+      }
+      best = best_unknown;
+    }
+    acquire(*best, stamp_s);
+    remember_others(clusters, best, own_team, stamp_s);
     return best->key;
   }
-
-  const ClusterInfo * match = nearest(clusters, *incumbent_centroid_);
-  if (distance(match->centroid, *incumbent_centroid_) > gate_radius_m_) {
-    acquire(*best);
-    return best->key;
-  }
+  last_seen_s_ = stamp_s;
 
   if (best != match && best->score > match->score &&
     best->score >= match->score + switch_margin_)
@@ -176,7 +274,9 @@ std::optional<int> RobotHysteresis::update(const std::vector<ClusterInfo> & clus
     challenge_streak_ = same ? challenge_streak_ + 1 : 1;
     challenger_centroid_ = best->centroid;
     if (challenge_streak_ >= switch_hold_frames_) {
-      acquire(*best);
+      acquire(*best, stamp_s);
+      others_.clear();
+      remember_others(clusters, best, own_team, stamp_s);
       return best->key;
     }
   } else {
@@ -184,11 +284,51 @@ std::optional<int> RobotHysteresis::update(const std::vector<ClusterInfo> & clus
   }
 
   incumbent_centroid_ = match->centroid;
+  remember_others(clusters, match, own_team, stamp_s);
   return match->key;
 }
 
-void RobotHysteresis::acquire(const ClusterInfo & cluster)
+bool RobotHysteresis::is_other(const Point3 & centroid) const
 {
+  const double to_incumbent_m = distance(centroid, *incumbent_centroid_);
+  return std::any_of(
+    others_.begin(), others_.end(), [&](const Seen & other) {
+      const double d = distance(centroid, other.centroid);
+      return d <= gate_radius_m_ && d < to_incumbent_m;
+    });
+}
+
+void RobotHysteresis::remember_others(
+  const std::vector<ClusterInfo> & clusters, const ClusterInfo * incumbent,
+  const std::vector<Point3> & own_team, double stamp_s)
+{
+  std::vector<Seen> seen;
+  for (const auto & c : clusters) {
+    if (&c != incumbent) {
+      seen.push_back({c.centroid, stamp_s});
+    }
+  }
+  for (const auto & panel : own_team) {
+    if (distance(panel, *incumbent_centroid_) > kSameRobotM) {
+      seen.push_back({panel, stamp_s});
+    }
+  }
+  const size_t current = seen.size();
+  for (const auto & old : others_) {
+    const bool replaced = std::any_of(
+      seen.begin(), seen.begin() + current, [&](const Seen & now) {
+        return distance(now.centroid, old.centroid) <= gate_radius_m_;
+      });
+    if (!replaced && distance(old.centroid, *incumbent_centroid_) > kSameRobotM) {
+      seen.push_back(old);
+    }
+  }
+  others_ = seen;
+}
+
+void RobotHysteresis::acquire(const ClusterInfo & cluster, double stamp_s)
+{
+  last_seen_s_ = stamp_s;
   track_id_ = next_id_++;
   drop_challenger();
   incumbent_centroid_ = cluster.centroid;

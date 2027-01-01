@@ -39,7 +39,7 @@ class TargetSelector : public rclcpp::Node
 {
 public:
   TargetSelector()
-  : Node("target_selector"), hysteresis_(0.0, 0)
+  : Node("target_selector"), class_vote_(0.0), hysteresis_(0.0, 0)
   {
     const auto panel_array_topic = declare_parameter(
       "panel_array_topic", std::string("/cv/panel_detections"));
@@ -62,7 +62,9 @@ public:
     panel_group_radius_m_ = declare_parameter("panel_group_radius_m", 0.5);
     const double switch_margin = declare_parameter("switch_margin", 0.3);
     const int switch_hold_frames = static_cast<int>(declare_parameter("switch_hold_frames", 5));
-    hysteresis_ = RobotHysteresis(switch_margin, switch_hold_frames);
+    const double lost_hold_s = declare_parameter("lost_hold_s", 0.5);
+    hysteresis_ = RobotHysteresis(switch_margin, switch_hold_frames, 1.0, lost_hold_s);
+    class_vote_ = ClassVote(declare_parameter("class_vote_s", 1.0));
 
     pub_ = create_publisher<PanelDetection>(panel_topic, 10);
     robot_panels_pub_ = create_publisher<PanelDetectionArray>(robot_panels_topic, 10);
@@ -120,23 +122,26 @@ private:
     struct Candidate
     {
       Point3 pos;
-      double score;
+      double centrality;
       const PanelDetection * det;
     };
     std::vector<Candidate> candidates;
+    std::vector<Point3> own_team;
     for (const auto & det : msg.detections) {
+      if (is_excluded_by_team(det.class_id, is_blue_team_)) {
+        own_team.push_back({det.center.x, det.center.y, det.center.z});
+      }
       if (!eligible(det.confidence, det.class_id, is_blue_team_, min_score_)) {
         continue;
       }
       const double centrality = centrality_3d(
         det.center.x, det.center.y, det.center.z, centrality_max_angle_rad_);
-      const double score = compute_score(
-        det.confidence, centrality, det.class_id, center_weight_, priority_class_bonus_,
-        priority_class_ids_);
-      candidates.push_back({{det.center.x, det.center.y, det.center.z}, score, &det});
+      candidates.push_back({{det.center.x, det.center.y, det.center.z}, centrality, &det});
     }
 
+    const double stamp_s = rclcpp::Time(msg.header.stamp).seconds();
     if (candidates.empty()) {
+      hysteresis_.update({}, stamp_s, own_team);
       if (!is_blue_team_ && !msg.detections.empty()) {
         RCLCPP_WARN_THROTTLE(
           get_logger(), *get_clock(), 5000,
@@ -151,21 +156,36 @@ private:
       points.push_back(c.pos);
     }
     const auto clusters = group_panels(points, panel_group_radius_m_);
+    std::vector<ClassVote::Robot> robots;
+    for (const auto & indices : clusters) {
+      ClassVote::Robot robot{cluster_centroid(points, indices), {}};
+      for (int i : indices) {
+        robot.class_ids.push_back(candidates[i].det->class_id);
+      }
+      robots.push_back(robot);
+    }
+    const auto class_ids = class_vote_.update(robots, stamp_s);
+
     std::vector<ClusterInfo> infos;
     std::vector<const std::vector<int> *> members;
     members.assign(candidates.size(), nullptr);
-    for (const auto & indices : clusters) {
-      int best_idx = indices[0];
-      for (int i : indices) {
-        if (candidates[i].score > candidates[best_idx].score) {
+    for (size_t r = 0; r < clusters.size(); ++r) {
+      const auto score = [&](int i) {
+          return compute_score(
+            candidates[i].det->confidence, candidates[i].centrality, class_ids[r], center_weight_,
+            priority_class_bonus_, priority_class_ids_);
+        };
+      int best_idx = clusters[r][0];
+      for (int i : clusters[r]) {
+        if (score(i) > score(best_idx)) {
           best_idx = i;
         }
       }
-      infos.push_back({best_idx, cluster_centroid(points, indices), candidates[best_idx].score});
-      members[best_idx] = &indices;
+      infos.push_back({best_idx, robots[r].centroid, score(best_idx)});
+      members[best_idx] = &clusters[r];
     }
 
-    const auto winner_key = hysteresis_.update(infos);
+    const auto winner_key = hysteresis_.update(infos, stamp_s, own_team);
     if (!winner_key) {
       return false;
     }
@@ -199,6 +219,7 @@ private:
   double min_score_, center_weight_, priority_class_bonus_;
   double centrality_max_angle_rad_, panel_group_radius_m_;
   std::set<int> priority_class_ids_;
+  ClassVote class_vote_;
   RobotHysteresis hysteresis_;
   std::optional<bool> is_blue_team_;
   rclcpp::Publisher<PanelDetection>::SharedPtr pub_;

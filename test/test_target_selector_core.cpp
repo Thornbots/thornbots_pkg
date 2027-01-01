@@ -305,6 +305,158 @@ TEST(Hysteresis, ReacquiresWhenIncumbentLost)
   EXPECT_EQ(h.track_id(), first_id + 1);
 }
 
+TEST(Hysteresis, BrieflyLostIncumbentKeepsItsPlace)
+{
+  // At 0.9 m the other robot is inside the gate, so it must not be taken for the incumbent.
+  for (const double other_y : {5.0, 0.9}) {
+    RobotHysteresis h(0.3, 3, 1.0, 0.5);
+    const ClusterInfo incumbent{A, {2.0, 0.0, 0.0}, 1.0};
+    const ClusterInfo other{B, {2.0, other_y, 0.0}, 1.2};
+    h.update({incumbent}, 10.0);
+    const auto first_id = h.track_id();
+    h.update({incumbent, other}, 10.1);
+    EXPECT_FALSE(h.update({other}, 10.25).has_value());
+    EXPECT_EQ(h.update({incumbent, other}, 10.4), std::optional<int>(A));
+    EXPECT_EQ(h.track_id(), first_id);
+    EXPECT_FALSE(h.update({other}, 10.8).has_value());
+    EXPECT_EQ(h.update({other}, 11.0), std::optional<int>(B));
+    EXPECT_EQ(h.track_id(), first_id + 1);
+  }
+}
+
+TEST(Hysteresis, LoneRobotJumpingInViewIsNotHeld)
+{
+  RobotHysteresis h(0.3, 3, 1.0, 0.5);
+  h.update({{A, {6.0, 0.0, 0.0}, 1.0}}, 10.0);
+  EXPECT_EQ(h.update({{B, {6.0, 1.5, 0.0}, 1.0}}, 10.02), std::optional<int>(B));
+}
+
+TEST(Hysteresis, TargetThatTurnsOutToBeAnAllyIsDroppedAtOnce)
+{
+  const ClusterInfo misread_ally{A, {2.0, 0.0, 0.0}, 2.0};
+  const ClusterInfo enemy{B, {2.0, 5.0, 0.0}, 1.9};
+  RobotHysteresis h(0.3, 3, 1.0, 0.5);
+  h.update({misread_ally, enemy}, 10.0);
+  EXPECT_EQ(h.update({enemy}, 10.02, {{2.0, 0.1, 0.0}}), std::optional<int>(B));
+
+  RobotHysteresis alone(0.3, 3, 1.0, 0.5);
+  alone.update({misread_ally, enemy}, 10.0);
+  EXPECT_FALSE(alone.update({}, 10.02, {{2.0, 0.1, 0.0}}).has_value());
+  EXPECT_EQ(alone.update({enemy}, 10.04), std::optional<int>(B));
+}
+
+TEST(Hysteresis, AllyBesideALostTargetIsNotTakenForIt)
+{
+  // The ally is inside the gate. Misread as an enemy, it must not replace the target.
+  const ClusterInfo target{A, {3.0, 0.0, 0.0}, 1.0};
+  const Point3 ally{3.0, 0.8, 0.0};
+  RobotHysteresis h(0.3, 3, 1.0, 0.5);
+  h.update({target}, 10.0, {ally});
+  EXPECT_FALSE(h.update({{B, ally, 1.1}}, 10.02).has_value());
+  EXPECT_EQ(h.update({target}, 10.04, {ally}), std::optional<int>(A));
+}
+
+TEST(Hysteresis, UnknownRobotIsPreferredToAKnownOtherWhileTheIncumbentIsLost)
+{
+  const ClusterInfo incumbent{A, {2.0, 0.0, 0.0}, 1.0};
+  const ClusterInfo other{B, {2.0, 5.0, 0.0}, 1.2};
+  const ClusterInfo unknown{C, {2.0, -3.0, 0.0}, 0.8};
+  RobotHysteresis h(0.3, 3, 1.0, 0.5);
+  h.update({incumbent}, 10.0);
+  h.update({incumbent, other}, 10.02);
+  EXPECT_EQ(h.update({other, unknown}, 10.04), std::optional<int>(C));
+}
+
+TEST(Hysteresis, AllySeenAloneIsRememberedAsAnotherRobot)
+{
+  const ClusterInfo target{A, {3.0, 0.0, 0.0}, 1.0};
+  const Point3 ally{3.0, 0.8, 0.0};
+  RobotHysteresis h(0.3, 3, 1.0, 0.5);
+  h.update({target}, 10.0);
+  EXPECT_FALSE(h.update({}, 10.02, {ally}).has_value());
+  EXPECT_FALSE(h.update({{B, ally, 1.1}}, 10.04).has_value());
+}
+
+TEST(Hysteresis, EnemyBesideAMisreadAllyGetsItsOwnId)
+{
+  RobotHysteresis h(0.3, 3, 1.0, 0.5);
+  h.update({{A, {3.0, 0.0, 0.0}, 1.0}}, 10.0);
+  const auto first_id = h.track_id();
+  EXPECT_EQ(
+    h.update({{B, {3.0, 0.8, 0.0}, 1.0}}, 10.02, {{3.0, 0.0, 0.0}}), std::optional<int>(B));
+  EXPECT_EQ(h.track_id(), first_id + 1);
+}
+
+TEST(Hysteresis, AllyCloseToAVisibleTargetDoesNotDropIt)
+{
+  const ClusterInfo target{A, {3.0, 0.0, 0.0}, 1.0};
+  RobotHysteresis h(0.3, 3, 1.0, 0.5);
+  h.update({target}, 10.0);
+  const auto first_id = h.track_id();
+  EXPECT_EQ(h.update({target}, 10.02, {{3.0, 0.5, 0.0}}), std::optional<int>(A));
+  EXPECT_EQ(h.track_id(), first_id);
+}
+
+TEST(Hysteresis, KnownAllyMovingUpToALostTargetDoesNotDropIt)
+{
+  const ClusterInfo target{A, {3.0, 0.0, 0.0}, 1.0};
+  const ClusterInfo other{B, {3.0, -5.0, 0.0}, 0.8};
+  RobotHysteresis h(0.3, 3, 1.0, 0.5);
+  h.update({target, other}, 10.0, {{3.0, 0.7, 0.0}});
+  EXPECT_FALSE(h.update({other}, 10.02, {{3.0, 0.5, 0.0}}).has_value());
+  EXPECT_EQ(h.update({target, other}, 10.04), std::optional<int>(A));
+}
+
+TEST(Hysteresis, AllySeenLongAgoDoesNotExcuseOneWhereTheTargetWas)
+{
+  const ClusterInfo target{A, {3.0, 0.0, 0.0}, 1.0};
+  RobotHysteresis h(0.3, 3, 1.0, 0.5);
+  h.update({target}, 10.0, {{3.0, 0.7, 0.0}});
+  EXPECT_FALSE(h.update({}, 11.0, {{3.0, 0.5, 0.0}}).has_value());
+  const auto first_id = h.track_id();
+  h.update({target}, 11.02);
+  EXPECT_EQ(h.track_id(), first_id + 1);
+}
+
+TEST(Hysteresis, StampGoingBackDoesNotHoldALostIncumbent)
+{
+  RobotHysteresis h(0.3, 3, 1.0, 0.5);
+  h.update({{A, {2.0, 0.0, 0.0}, 1.2}, {B, {2.0, 5.0, 0.0}, 1.0}}, 10.0);
+  EXPECT_EQ(h.update({{B, {2.0, 5.0, 0.0}, 1.0}}, 1.0), std::optional<int>(B));
+}
+
+TEST(ClassVote, ShortMisreadIsOutvotedAndALastingChangeWins)
+{
+  tp::ClassVote vote(1.0);
+  const Point3 at{2.0, 0.0, 0.0};
+  double t = 0.0;
+  for (int i = 0; i < 8; ++i, t += 0.125) {
+    EXPECT_EQ(vote.update({{at, {6}}}, t), std::vector<int>{6});
+  }
+  for (int i = 0; i < 3; ++i, t += 0.125) {
+    EXPECT_EQ(vote.update({{at, {7}}}, t), std::vector<int>{6});
+  }
+  for (int i = 0; i < 5; ++i, t += 0.125) {
+    vote.update({{at, {7}}}, t);
+  }
+  EXPECT_EQ(vote.update({{at, {7}}}, t), std::vector<int>{7});
+}
+
+TEST(ClassVote, RobotsKeepTheirOwnVotesAndForgetOldOnes)
+{
+  tp::ClassVote vote(1.0);
+  const Point3 a{2.0, 0.0, 0.0}, b{2.0, 1.5, 0.0};
+  vote.update({{a, {6, 6}}, {b, {5, 5}}}, 0.0);
+  EXPECT_EQ(vote.update({{b, {6}}, {a, {5}}}, 0.5), (std::vector<int>{5, 6}));
+  EXPECT_EQ(vote.update({{a, {5}}}, 2.0), std::vector<int>{5});
+}
+
+TEST(ClassVote, TieGoesToTheNewestOfTheTiedClasses)
+{
+  tp::ClassVote vote(1.0);
+  EXPECT_EQ(vote.update({{{2.0, 0.0, 0.0}, {6, 6, 7, 7, 5}}}, 0.0), std::vector<int>{7});
+}
+
 TEST(Hysteresis, EmptyClustersReturnsNone)
 {
   RobotHysteresis h(0.3, 3);
