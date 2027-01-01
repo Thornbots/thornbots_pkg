@@ -118,12 +118,17 @@ public:
           // cannot overtake an earlier TargetState.
           waiting_.emplace_back(msg, now());
           drain();
+          if (!waiting_.empty() && drain_timer_->is_canceled()) {drain_timer_->reset();}
         } else {
           publish_empty(*msg, now());
         }
       });
     // Wall clock: a lockstep bench holds sim time until this node publishes.
-    drain_timer_ = create_wall_timer(5ms, [this]() {drain();});
+    // It runs only while a detection waits for TF.
+    drain_timer_ = create_wall_timer(1ms, [this]() {
+        drain();
+        if (waiting_.empty()) {drain_timer_->cancel();}
+      });
     log_timer_ = rclcpp::create_timer(this, get_clock(), 5s, [this]() {log_tf_waits();});
 
     RCLCPP_INFO(
